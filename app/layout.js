@@ -7,6 +7,7 @@ import SkipLink from "@/components/SkipLink";
 import ToastProvider from "@/components/toast/ToastProvider";
 import OutboxSync from "@/components/OutboxSync";
 import { TxTrackerProvider } from "@/components/TxTrackerProvider";
+import { WalletProvider } from "@/components/wallet/WalletProvider";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { headers } from "next/headers";
 import { getDictionary } from "@/lib/i18n";
@@ -54,11 +55,13 @@ export default async function RootLayout({ children }) {
           <ToastProvider>
             <OutboxSync />
             <TxTrackerProvider>
-              <NotificationsProvider>
-                <SiteHeader />
-                <main id="main" tabIndex={-1}>{children}</main>
-                <SiteFooter />
-              </NotificationsProvider>
+              <WalletProvider>
+                <NotificationsProvider>
+                  <SiteHeader />
+                  <main id="main" tabIndex={-1}>{children}</main>
+                  <SiteFooter />
+                </NotificationsProvider>
+              </WalletProvider>
             </TxTrackerProvider>
           </ToastProvider>
           <ServiceWorkerRegistrar />

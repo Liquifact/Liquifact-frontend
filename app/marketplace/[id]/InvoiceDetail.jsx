@@ -18,7 +18,7 @@ import TokenCheck, { useFundingTokenCheck } from "@/components/escrow/TokenCheck
 import { fundInvoice, getEscrowLive, getInvoice, listInvoices } from "@/lib/api";
 import BalanceHint from "@/components/wallet/BalanceHint";
 import { validateContribution as checkApiContribution, creditedAmount } from "@/lib/contribution";
-import { getWalletAddress } from "@/lib/stellar/freighter";
+import { useWallet } from "@/components/wallet/WalletProvider";
 import SmeActionsCard from "@/components/sme/SmeActionsCard";
 import LifecycleTimeline from "@/components/invoice/LifecycleTimeline";
 import DueStatusBadge from "@/components/invoice/DueStatusBadge";
@@ -79,6 +79,7 @@ const CHAIN_MESSAGES = {
   Failed: "invoice.phase.failed",
   "Wallet connected.": "invoice.chain.walletConnected",
   "Connect Freighter before funding.": "invoice.chain.connectFirst",
+  "Connect a wallet before funding.": "invoice.chain.connectFirst",
   "Funding confirmed.": "invoice.chain.confirmed",
   "Funding confirmed. Invoice refresh failed; reload to update its balance.": "invoice.chain.confirmedRefreshFailed",
   "Confirmation timed out. Check this transaction in the explorer before making another contribution.": "invoice.chain.timeout",
@@ -141,17 +142,18 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     }
     setState({ loading: false, ...invoice });
   }, [id]);
+  const wallet = useWallet();
   const chain = useOnChainFund(id, refreshInvoice);
   // Prefer the account explicitly connected for signing; fall back to the detected wallet.
-  const investorAddress = chain.address || walletAddress;
+  const investorAddress = chain.address || wallet.address || walletAddress;
 
   useEffect(() => {
     let alive = true;
-    getWalletAddress().then((a) => alive && setWalletAddress(a));
+    wallet.getAddress().then((a) => alive && setWalletAddress(a));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [wallet]);
 
   // A router refresh re-renders the server page and hands us fresh initial data.
   const seenInitial = useRef(initialInvoice);
@@ -367,8 +369,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
 
   async function refreshOnChainInvoice() {
     const { readSmeEscrow } = await import("@/lib/stellar/soroban");
-    const { getPublicKey } = await import("@/lib/stellar/freighter");
-    const source = await getPublicKey();
+    const source = wallet.address || (await wallet.getAddress());
     if (!source) return refreshInvoice();
     const { escrow } = await readSmeEscrow({ contractId, source });
     const statusIndex = Number(escrow.status);
@@ -437,8 +438,16 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
             <h3>{t("invoice.fundHeading")}</h3>
             {inv.onChain && (
               <div className="wallet-connection">
-                <p className="muted">{chain.address ? t("invoice.wallet.connected", { address: shortAddress(chain.address, 8) }) : t("invoice.wallet.prompt")} &middot; {NETWORK}</p>
-                <button type="button" className="btn btn-ghost focus-ring" onClick={chain.connect} disabled={fundingBusy || chain.pending}>
+                <p className="muted">
+                  {chain.address ? t("invoice.wallet.connected", { address: shortAddress(chain.address, 8) }) : t("invoice.wallet.prompt")}
+                  {wallet.adapter?.name ? ` (${wallet.adapter.name})` : ""} &middot; {NETWORK}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-ghost focus-ring"
+                  onClick={() => (wallet.adapters.length > 1 ? wallet.openPicker() : chain.connect())}
+                  disabled={fundingBusy || chain.pending}
+                >
                   {chain.connecting ? t("invoice.wallet.connecting") : chain.address ? t("invoice.wallet.reconnect") : t("invoice.wallet.connect")}
                 </button>
               </div>
