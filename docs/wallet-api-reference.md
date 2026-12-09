@@ -1,458 +1,262 @@
-# Wallet Component API Reference
+# Wallet API Reference
 
-Complete API reference for the LiquiFact wallet subsystem. For architecture
-background and implementation guides see
-[`docs/wallet-developer-guide.md`](wallet-developer-guide.md) and
-[`WALLET_INTEGRATION_CONTRACT.md`](../WALLET_INTEGRATION_CONTRACT.md).
+API reference for the LiquiFact Stellar wallet adapter layer, context provider,
+and accessible wallet picker dialog.
 
 ---
 
 ## Table of Contents
 
+- [WalletAdapter interface](#walletadapter-interface)
+  - [SignatureCancelled & isSignatureCancelled](#signaturecancelled--issignaturecancelled)
+  - [validateWalletAdapter & createWalletAdapter](#validatewalletadapter--createwalletadapter)
+- [Freighter adapter](#freighter-adapter)
 - [WalletProvider](#walletprovider)
-- [useWallet hook](#usewallet-hook)
-- [WalletStatus](#walletstatus)
-- [WalletStatusLazy](#walletstatuslazy)
-- [WalletContext (deprecated shim)](#walletcontext-deprecated-shim)
-- [WALLET_STATES constant](#wallet_states-constant)
-- [Utility exports](#utility-exports)
-  - [truncateAddress](#truncateaddress)
-  - [sanitizeSnapshot](#sanitizesnapshot)
-  - [isBrowser](#isbrowser)
-  - [readStoredSnapshot](#readstoredsnapshot)
-  - [writeStoredSnapshot](#writestoredsnapshot)
-  - [clearStoredSnapshot](#clearstoredsnapshot)
+  - [localStorage persistence](#localstorage-persistence)
+- [useWallet & useOptionalWallet hooks](#usewallet--useoptionalwallet-hooks)
+- [WalletPicker](#walletpicker)
+- [Integration with useOnChainFund & InvoiceDetail](#integration-with-useonchainfund--invoicedetail)
+- [Component tree](#component-tree)
+
+---
+
+## WalletAdapter interface
+
+**File:** `lib/stellar/wallet/adapter.js`
+
+Every Stellar wallet integration (Freighter, Albedo, xBull, or a fake adapter in
+tests) implements the `WalletAdapter` contract:
+
+```ts
+type SignTransactionOptions = {
+  networkPassphrase?: string;
+  address?: string;
+};
+
+type SignedTransactionResult = {
+  signedTxXdr: string;
+  signerAddress?: string;
+};
+
+type WalletAdapter = {
+  id: string;
+  name: string;
+  isAvailable: () => Promise<boolean> | boolean;
+  connect: () => Promise<string>;
+  getAddress: () => Promise<string | null>;
+  getNetwork: () => Promise<string | null>;
+  signTransaction: (
+    xdr: string,
+    options?: SignTransactionOptions,
+  ) => Promise<SignedTransactionResult | string>;
+};
+```
+
+| Field / Method    | Description |
+| ----------------- | ----------- |
+| `id`              | Unique lowercase wallet identifier (e.g. `"freighter"`). |
+| `name`            | Human-readable wallet label shown in the picker and status UI (e.g. `"Freighter"`). |
+| `isAvailable()`   | Returns `true` when the wallet extension or provider is usable in the current environment. |
+| `connect()`       | Prompts the user for access and resolves with their Stellar `G...` public key. Throws `SignatureCancelled` if the user rejects. |
+| `getAddress()`    | Returns the currently authorized `G...` public key without prompting, or `null`. |
+| `getNetwork()`    | Returns the wallet's active network name (e.g. `"testnet"`, `"public"`), or `null`. |
+| `signTransaction(xdr, options)` | Signs a Soroban/Stellar transaction envelope XDR. Returns `{ signedTxXdr, signerAddress }` (or a signed XDR string, which `WalletProvider` normalizes). Throws `SignatureCancelled` on user rejection. |
+
+### `SignatureCancelled` & `isSignatureCancelled`
+
+```js
+import { SignatureCancelled, isSignatureCancelled } from "@/lib/stellar/wallet/adapter";
+```
+
+- `new SignatureCancelled(message = "Signature cancelled")`: `Error` subclass with `name = "SignatureCancelled"`.
+- `isSignatureCancelled(error)`: returns `true` when `error` is an instance of `SignatureCancelled`, has `error.name === "SignatureCancelled"`, or sets `error.userCancelled === true`. Callers treat cancellation as a neutral outcome rather than a hard failure.
+
+### `validateWalletAdapter` & `createWalletAdapter`
+
+```js
+import { createWalletAdapter, validateWalletAdapter } from "@/lib/stellar/wallet/adapter";
+```
+
+- `validateWalletAdapter(adapter)`: asserts `id`, `name`, and all five methods in `WALLET_ADAPTER_METHODS` (`isAvailable`, `connect`, `getAddress`, `getNetwork`, `signTransaction`). Throws a `TypeError` on the first invalid field.
+- `createWalletAdapter(definition)`: validates and returns a frozen `WalletAdapter`.
+
+---
+
+## Freighter adapter
+
+**File:** `lib/stellar/wallet/freighter-adapter.js`
+
+Wraps the existing Freighter helpers in `lib/stellar/freighter.js` behind the
+common `WalletAdapter` interface.
+
+Exports:
+
+- `freighterAdapter` (named and default export): singleton adapter with `id: "freighter"` and `name: "Freighter"`.
+- `createFreighterAdapter()`: factory returning a validated Freighter `WalletAdapter`.
+
+| Adapter method    | Underlying `lib/stellar/freighter.js` helper |
+| ----------------- | -------------------------------------------- |
+| `isAvailable()`   | `hasFreighter()`, falling back to `isConnected()` |
+| `connect()`       | `connectFreighter()` (normalizing cancellations to `SignatureCancelled`) |
+| `getAddress()`    | `getWalletAddress()`, falling back to `getPublicKey()` |
+| `getNetwork()`    | `getNetworkName()` |
+| `signTransaction` | `signWithFreighter(xdr, options)` (normalizing cancellations to `SignatureCancelled`) |
 
 ---
 
 ## WalletProvider
 
-**File:** `components/WalletProvider.jsx`  
-**Type:** React context provider — client component (`"use client"`)
+**File:** `components/wallet/WalletProvider.jsx`  
+**Type:** Client component (`"use client"`)
 
-Manages all wallet connection state and exposes it via `WalletContext`. Must
-be mounted once in the app tree (currently done in `app/layout.js` inside
-`<ToastProvider>`). Any descendant can access state and actions via
-[`useWallet()`](#usewallet-hook).
+Mounted once in `app/layout.js` inside `<TxTrackerProvider>`. Manages the active
+wallet adapter, connection state, persisted last-wallet ID, transaction signing,
+and the `<WalletPicker />` dialog.
 
 ### Props
 
-| Prop       | Type              | Required | Description                              |
-| ---------- | ----------------- | -------- | ---------------------------------------- |
-| `children` | `React.ReactNode` | Yes      | The application subtree to wrap.         |
-
-### Context value shape
-
-`WalletProvider` injects the following value into `WalletContext`:
-
-```ts
-{
-  state:      string;          // One of WALLET_STATES — current connection state
-  walletData: WalletData | null; // Populated only in CONNECTED state
-  error:      string | null;   // Human-readable error message (ERROR / WRONG_NETWORK states)
-  hydrating:  boolean;         // true during the initial localStorage rehydration pass
-  connect:    () => Promise<ConnectOutcome>;
-  disconnect: () => void;
-}
-```
-
-#### `WalletData`
-
-```ts
-type WalletData = {
-  address:    string;  // Truncated Stellar G-address, e.g. "GABC...XYZ123"
-  network:    string;  // "public" | "testnet"
-  balance?:   string;  // e.g. "1,234.56 XLM" — live only, never persisted
-  walletType?: string; // e.g. "freighter"
-}
-```
-
-#### `ConnectOutcome`
-
-```ts
-type ConnectOutcome = {
-  outcome: 'success' | 'error' | 'wrong_network' | 'no_wallet';
-  message?: string; // Human-readable reason, present on non-success outcomes
-}
-```
+| Prop           | Type              | Default                       | Description |
+| -------------- | ----------------- | ----------------------------- | ----------- |
+| `children`     | `React.ReactNode` | —                             | Subtree to wrap. |
+| `adapters`     | `WalletAdapter[]` | `[freighterAdapter]`          | Registered wallet adapters (validated on mount). |
+| `storageKey`   | `string`          | `"liquifact-last-wallet-id"`  | `localStorage` key used to remember the last wallet ID. |
+| `renderPicker` | `boolean`         | `true`                        | Renders the built-in `<WalletPicker />` dialog when `pickerOpen` is `true`. |
 
 ### Usage
 
 ```jsx
-import { WalletProvider } from "@/components/WalletProvider";
+import { WalletProvider } from "@/components/wallet/WalletProvider";
 
 export default function RootLayout({ children }) {
   return (
-    <ToastProvider>
-      <WalletProvider>
-        {children}
-      </WalletProvider>
-    </ToastProvider>
+    <TxTrackerProvider>
+      <WalletProvider>{children}</WalletProvider>
+    </TxTrackerProvider>
   );
 }
 ```
 
 ### localStorage persistence
 
-On successful connect, a minimal snapshot is written to
-`localStorage` under the key `liquifact-wallet-snapshot`:
+When a connection succeeds, `WalletProvider` persists only the adapter's `id`
+(e.g. `"freighter"`) in `localStorage` under `liquifact-last-wallet-id`. No
+addresses, balances, or secret keys are stored.
 
-| Field     | Type     | Notes                                                   |
-| --------- | -------- | ------------------------------------------------------- |
-| `version` | `number` | Schema version (`1`). Snapshot rejected if mismatched.  |
-| `state`   | `string` | Only `"connected"` is persisted.                        |
-| `address` | `string` | Truncated display form (first 4 + last 6 chars).        |
-| `network` | `string` | `"public"` or `"testnet"`.                              |
+Exported SSR-safe storage helpers:
 
-Balances, private keys, and full signing material are **never** persisted.
-Addresses starting with `S` (≥ 56 chars) are rejected on read as likely secret keys.
+- `LAST_WALLET_STORAGE_KEY` (`"liquifact-last-wallet-id"`)
+- `readLastWalletId(storageKey?)`
+- `writeLastWalletId(walletId, storageKey?)`
+- `clearLastWalletId(storageKey?)`
+
+On mount, `WalletProvider` reads the remembered wallet ID so subsequent
+`connect()` calls and `<WalletPicker />` default to the user's last wallet.
 
 ---
 
-## useWallet hook
+## `useWallet` & `useOptionalWallet` hooks
 
-**File:** `components/WalletProvider.jsx`  
-**Signature:** `useWallet() → WalletContextValue`
-
-Access shared wallet state and actions from any client component. Throws if
-called outside a `<WalletProvider>` tree.
+**File:** `components/wallet/WalletProvider.jsx`
 
 ```js
-import { useWallet } from "@/components/WalletProvider";
+import { useWallet, useOptionalWallet } from "@/components/wallet/WalletProvider";
 ```
 
-### Return shape
+- `useWallet()` returns the `WalletContext` value and throws if called outside `<WalletProvider>`.
+- `useOptionalWallet()` returns the `WalletContext` value or `null` when no provider is mounted.
+
+### Context value shape
 
 ```ts
 {
-  /**
-   * Current connection state — one of the WALLET_STATES string values.
-   */
-  state: string;
-
-  /**
-   * Populated only when state === WALLET_STATES.CONNECTED.
-   * balance is runtime-only and is never persisted to localStorage.
-   */
-  walletData: {
-    address:    string;  // Truncated Stellar G-address, e.g. "GABC...XYZ123"
-    network:    string;  // "public" | "testnet"
-    balance?:   string;  // e.g. "1,234.56 XLM"
-    walletType?: string; // e.g. "freighter"
-  } | null;
-
-  /**
-   * Human-readable error message.
-   * Set in ERROR and WRONG_NETWORK states; null otherwise.
-   */
-  error: string | null;
-
-  /**
-   * True during the initial localStorage rehydration (SSR-safe).
-   * WalletStatus renders a skeleton while this is true to prevent
-   * layout shift.
-   */
-  hydrating: boolean;
-
-  /**
-   * Initiate a wallet connection via the configured adapter (Freighter).
-   * Never rejects — errors are surfaced via the returned outcome and the
-   * state machine.
-   */
-  connect: () => Promise<{
-    outcome: 'success' | 'error' | 'wrong_network' | 'no_wallet';
-    message?: string;
-  }>;
-
-  /**
-   * Terminate the session: resets state to DISCONNECTED and removes the
-   * persisted snapshot from localStorage.
-   */
+  adapters: WalletAdapter[];
+  adapter: WalletAdapter | null;      // Active connected adapter
+  walletId: string | null;            // Active adapter id
+  lastWalletId: string | null;        // Persisted last-used adapter id
+  address: string | null;             // Connected Stellar G-address
+  network: string | null;             // Active wallet network name
+  connected: boolean;                 // Boolean(address)
+  connecting: boolean;                // True while connect() is in flight
+  error: string | null;               // Last connection error message
+  availability: Record<string, boolean>;
+  pickerOpen: boolean;
+  openPicker: () => void;
+  closePicker: () => void;
+  selectWallet: (adapterId?: string) => Promise<string>;
+  connect: (adapterId?: string) => Promise<string>;
   disconnect: () => void;
+  getAddress: () => Promise<string | null>;
+  getNetwork: () => Promise<string | null>;
+  signTransaction: (
+    xdr: string,
+    options?: SignTransactionOptions,
+  ) => Promise<SignedTransactionResult>;
 }
 ```
 
-### Minimal usage example
+### Example
 
 ```jsx
-import { useWallet, WALLET_STATES } from "@/components/WalletProvider";
+import { useWallet } from "@/components/wallet/WalletProvider";
 
-function FundInvoiceButton() {
-  const { state, walletData, connect, disconnect } = useWallet();
+function ConnectButton() {
+  const { address, connecting, openPicker, disconnect } = useWallet();
 
-  if (state === WALLET_STATES.CONNECTING) {
-    return <span>Connecting…</span>;
-  }
-
-  if (state !== WALLET_STATES.CONNECTED) {
+  if (address) {
     return (
-      <button type="button" onClick={() => connect()}>
-        Connect wallet
+      <button type="button" onClick={disconnect}>
+        Disconnect {address.slice(0, 6)}…
       </button>
     );
   }
 
   return (
-    <div>
-      <span>Connected as {walletData.address}</span>
-      <button type="button" onClick={disconnect}>Disconnect</button>
-    </div>
-  );
-}
-```
-
-### Error handling example
-
-```jsx
-const { state, error, connect } = useWallet();
-
-if (state === WALLET_STATES.ERROR) {
-  return (
-    <div role="alert">
-      <p>Connection failed: {error}</p>
-      <button onClick={() => connect()}>Retry</button>
-    </div>
+    <button type="button" onClick={openPicker} disabled={connecting}>
+      {connecting ? "Connecting…" : "Connect wallet"}
+    </button>
   );
 }
 ```
 
 ---
 
-## WalletStatus
+## WalletPicker
 
-**File:** `components/WalletStatus.jsx`  
-**Type:** Presentational client component (`"use client"`)  
-**Default export:** `WalletStatus`
+**File:** `components/wallet/WalletPicker.jsx`  
+**Type:** Client component (`"use client"`)
 
-Renders the wallet action button and status indicator. Reads state from
-`WalletContext` via `useContext` (falls back gracefully when no provider is
-present). Displays a `WalletSkeleton` while `hydrating` is true.
-
-### Props
-
-`WalletStatus` accepts **no props**. All data is sourced from `WalletContext`.
-
-### Internal helpers (exported for tests)
-
-| Export | Signature | Description |
-| ------ | --------- | ----------- |
-| `WALLET_STATES` | `object` | Re-exported from `WalletProvider` for convenience. |
-
-### Button variant mapping
-
-`getStateConfig` maps each wallet state to a `Button` variant. The `loading`
-prop is derived independently from `state === WALLET_STATES.CONNECTING`.
-
-| Wallet state    | `buttonVariant` | Visible signal                        |
-| --------------- | --------------- | ------------------------------------- |
-| `DISCONNECTED`  | `"primary"`     | Cyan — invites connection             |
-| `CONNECTING`    | `"primary"`     | Cyan + spinner (via `loading={true}`) |
-| `CONNECTED`     | `"secondary"`   | Muted — signals destructive action    |
-| `ERROR`         | `"primary"`     | Cyan — re-invites retry               |
-| `WRONG_NETWORK` | `"warning"`     | Amber — user must switch network      |
-| `NO_WALLET`     | `"external"`    | Violet — opens install URL            |
-
-### Accessibility
-
-- A `sr-only` `aria-live="polite"` region announces every state transition
-  (e.g. "Wallet connected", "Connection failed").
-- The `aria-describedby` attribute on the button references `#wallet-helper-text`
-  only when that element exists in the DOM (i.e. when `showAddress` is false).
-  This prevents dangling IDREF references in the connected state.
-- The NO_WALLET button only navigates to `https://` URLs; non-HTTPS values are
-  blocked with a console error.
-
-### Usage
-
-Do **not** import `WalletStatus` directly. Use
-[`WalletStatusLazy`](#walletstatuslazy) at every call site.
-
----
-
-## WalletStatusLazy
-
-**File:** `components/WalletStatusLazy.jsx`  
-**Type:** Client component — lazy-loaded with `next/dynamic`  
-**Default export:** `WalletStatusLazy`
-
-The public entry-point for the wallet UI. Wraps `WalletStatus` with:
-
-1. **`next/dynamic` (`ssr: false`)** — prevents "window is not defined" errors
-   from the Stellar/Freighter SDK at SSR time and keeps the wallet chunk out of
-   the initial server bundle.
-2. **`WalletStatusPlaceholder`** — a pulse skeleton with matching outer
-   dimensions (`h-12 w-80`) that prevents cumulative layout shift (CLS) while
-   the dynamic chunk downloads.
-3. **`WalletErrorBoundary`** — catches unexpected render errors inside
-   `WalletStatus` and degrades to an accessible fallback with a Retry action,
-   preventing a wallet error from blanking the entire page.
+Accessible modal dialog (`role="dialog"`, `aria-modal="true"`) listing all
+registered `WalletAdapter` instances with live status (`Connected`, `Last used`,
+`Available`, or `Not detected`).
 
 ### Props
 
-`WalletStatusLazy` accepts **no props**.
+| Prop             | Type                        | Description |
+| ---------------- | --------------------------- | ----------- |
+| `open`           | `boolean`                   | Controls dialog visibility. |
+| `adapters`       | `WalletAdapter[]`           | Wallet adapters to display. |
+| `availability`   | `Record<string, boolean>`   | Per-adapter availability flags. |
+| `activeWalletId` | `string \| null`            | Currently connected adapter ID. |
+| `lastWalletId`   | `string \| null`            | Remembered wallet ID (focused by default on open). |
+| `connecting`     | `boolean`                   | Disables controls while connecting. |
+| `error`          | `string \| null`            | Optional alert banner rendered with `role="alert"`. |
+| `onSelect`       | `(adapterId: string) => void` | Invoked when the user picks a wallet. |
+| `onClose`        | `() => void`                | Invoked on Close button, backdrop click, or `Escape`. |
 
-### Named exports
+### Keyboard accessibility
 
-| Export | Description |
-| ------ | ----------- |
-| `LazyWalletStatus` | The raw `next/dynamic` component (used internally). |
-| `WalletStatusPlaceholder` | The pulse-skeleton placeholder rendered during chunk download. |
-
-### Usage
-
-```jsx
-import WalletStatusLazy from "@/components/WalletStatusLazy";
-
-// Inside NavMenu (desktop slot)
-<WalletStatusLazy />
-
-// Inside NavMenu (mobile slot)
-<WalletStatusLazy />
-```
+- Focuses the remembered (`lastWalletId`) or active wallet option on open, and restores focus to the trigger element on close.
+- `ArrowDown`, `ArrowUp`, `Home`, and `End` navigate between wallet options.
+- `Tab` and `Shift+Tab` trap focus inside the dialog.
+- `Escape` closes the dialog when not actively connecting.
 
 ---
 
-## WalletContext (deprecated shim)
+## Integration with `useOnChainFund` & `InvoiceDetail`
 
-**File:** `components/WalletContext.jsx`
-
-> **Deprecated.** New code must import from `@/components/WalletProvider`.
-
-A thin re-export shim for backwards compatibility. Re-exports every public
-symbol from `WalletProvider.jsx` so existing imports keep working without changes.
-
-Exported symbols:
-`WalletProvider`, `useWallet`, `WALLET_STATES`, `WalletContext`,
-`truncateAddress`, `sanitizeSnapshot`, `isBrowser`, `readStoredSnapshot`,
-`writeStoredSnapshot`, `clearStoredSnapshot`.
-
----
-
-## WALLET_STATES constant
-
-**File:** `components/WalletProvider.jsx`  
-**Export:** named
-
-```js
-import { WALLET_STATES } from "@/components/WalletProvider";
-```
-
-| Key             | Value             | Description                                                 |
-| --------------- | ----------------- | ----------------------------------------------------------- |
-| `DISCONNECTED`  | `"disconnected"`  | No wallet connected. Initial state on fresh load.           |
-| `CONNECTING`    | `"connecting"`    | Connection attempt in progress. UI is locked.               |
-| `CONNECTED`     | `"connected"`     | Connected successfully. `walletData` is populated.          |
-| `ERROR`         | `"error"`         | Connection failed (user rejected, SDK threw, etc.).         |
-| `WRONG_NETWORK` | `"wrong_network"` | Wallet connected but on the wrong Stellar network.          |
-| `NO_WALLET`     | `"no_wallet"`     | No compatible Stellar wallet extension detected.            |
-
-Always compare against this constant rather than raw strings to stay in sync
-with future renames.
-
----
-
-## Utility exports
-
-All utilities are exported from `components/WalletProvider.jsx`.
-
-### truncateAddress
-
-```ts
-function truncateAddress(address: string): string
-```
-
-Returns the first 4 and last 6 characters of a Stellar address with `...` in
-between. Safe for display and safe to persist (no secrets exposed).
-
-| Input length | Behaviour |
-| ------------ | --------- |
-| ≤ 12 chars   | Returned as-is. |
-| > 12 chars   | `GABC...XYZ123` form. |
-| Non-string / falsy | Returns `""`. |
-
-```js
-truncateAddress("GABCDEFGHIJKLMNOPQRSTUVWXYZ123456789");
-// → "GABC...123456"
-
-truncateAddress("SHORT");
-// → "SHORT"
-```
-
----
-
-### sanitizeSnapshot
-
-```ts
-function sanitizeSnapshot(raw: unknown): Snapshot | null
-```
-
-Validates and sanitizes a raw value read from `localStorage`. Returns `null` on
-any validation failure.
-
-**Rejection criteria:**
-
-- Not an object or is `null`
-- `version !== 1`
-- `state` is not `"connected"` (only `CONNECTED` is persistable)
-- `address` is not a non-empty string of ≤ 64 chars
-- `network` is not `"public"` or `"testnet"`
-- `address` starts with `S` and has ≥ 56 chars (likely a secret key)
-
-**Return type (on success):**
-
-```ts
-{
-  version: 1;
-  state:   "connected";
-  address: string; // truncated via truncateAddress
-  network: "public" | "testnet";
-}
-```
-
----
-
-### isBrowser
-
-```ts
-function isBrowser(): boolean
-```
-
-Returns `true` when `window` is defined. Use to guard any code that must only
-run in the browser (e.g. `localStorage` access).
-
----
-
-### readStoredSnapshot
-
-```ts
-function readStoredSnapshot(): Snapshot | null
-```
-
-Reads `localStorage["liquifact-wallet-snapshot"]`, JSON-parses it, and passes
-the result through `sanitizeSnapshot`. Returns `null` on the server, on parse
-errors, or when the stored value is invalid.
-
----
-
-### writeStoredSnapshot
-
-```ts
-function writeStoredSnapshot(state: string, walletData: WalletData): void
-```
-
-Writes a sanitized snapshot when `state === "connected"` and `walletData` is
-present. Delegates to `clearStoredSnapshot` for all other states. No-op on the
-server.
-
----
-
-### clearStoredSnapshot
-
-```ts
-function clearStoredSnapshot(): void
-```
-
-Removes `liquifact-wallet-snapshot` from `localStorage`. No-op on the server.
+- `lib/hooks/useOnChainFund.js` reads `address`, `connecting`, `connect`, `getNetwork`, `signTransaction`, `openPicker`, and `adapter` from `useWallet()` instead of importing `lib/stellar/freighter.js` directly.
+- `SignatureCancelled` errors are detected via `isSignatureCancelled(error)` so user rejections remain neutral (`kind: "neutral"`, `message: "Signature cancelled"`).
+- `app/marketplace/[id]/InvoiceDetail.jsx` uses `useWallet()` for passive address detection, on-chain escrow refresh, and wallet connection (opening `WalletPicker` when multiple adapters are registered).
 
 ---
 
@@ -461,37 +265,9 @@ Removes `liquifact-wallet-snapshot` from `localStorage`. No-op on the server.
 ```
 app/layout.js
 └── <ToastProvider>
-    └── <WalletProvider>        ← state, persistence, toasts
-        └── <NavMenu>
-            ├── (desktop) <WalletStatusLazy>
-            │              └── <WalletErrorBoundary>
-            │                  └── <WalletStatus>  ← presentational consumer
-            └── (mobile)  <WalletStatusLazy>
-                           └── <WalletErrorBoundary>
-                               └── <WalletStatus>
+    └── <TxTrackerProvider>
+        └── <WalletProvider>
+            ├── <NotificationsProvider>
+            │   └── ... (InvoiceDetail uses useWallet + useOnChainFund)
+            └── <WalletPicker />   ← rendered when pickerOpen === true
 ```
-
----
-
-## State machine summary
-
-```
-DISCONNECTED ──connect()──► CONNECTING ──success──► CONNECTED
-                                       ──no wallet──► NO_WALLET
-                                       ──sdk error──► ERROR
-                                       ──wrong net──► WRONG_NETWORK
-CONNECTED    ──disconnect()──► DISCONNECTED
-ERROR / WRONG_NETWORK ──connect()──► CONNECTING  (retry path)
-localStorage snapshot found on mount → DISCONNECTED transitions to CONNECTED
-```
-
----
-
-## Related documents
-
-| Document | Description |
-| -------- | ----------- |
-| [`docs/wallet-developer-guide.md`](wallet-developer-guide.md) | Integration guide: state machine, adapter pattern, testing |
-| [`docs/wallet-data-flow.md`](wallet-data-flow.md) | Data-flow diagrams (fetch → transform → render) |
-| [`WALLET_INTEGRATION_CONTRACT.md`](../WALLET_INTEGRATION_CONTRACT.md) | Required wire-up checklist for real Stellar SDK adapters |
-| [`docs/architecture.md`](architecture.md) | App Router routes, data flow, shared state overview |
