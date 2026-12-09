@@ -18,7 +18,8 @@ import TokenCheck, { useFundingTokenCheck } from "@/components/escrow/TokenCheck
 import { fundInvoice, getEscrowLive, getInvoice, listInvoices } from "@/lib/api";
 import BalanceHint from "@/components/wallet/BalanceHint";
 import { validateContribution as checkApiContribution, creditedAmount } from "@/lib/contribution";
-import { useWallet } from "@/components/wallet/WalletProvider";
+import { useOptionalWallet } from "@/components/wallet/WalletProvider";
+import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter";
 import SmeActionsCard from "@/components/sme/SmeActionsCard";
 import LifecycleTimeline from "@/components/invoice/LifecycleTimeline";
 import DueStatusBadge from "@/components/invoice/DueStatusBadge";
@@ -112,6 +113,14 @@ function mergeRevalidated(current, result) {
   return { loading: false, ...result };
 }
 
+const FALLBACK_WALLET = Object.freeze({
+  address: "",
+  adapter: freighterAdapter,
+  adapters: [freighterAdapter],
+  getAddress: () => freighterAdapter.getAddress(),
+  openPicker: () => {},
+});
+
 export default function InvoiceDetail({ id, initialInvoice = null, loadConstraintsFn = loadConstraints }) {
   // With server-prefetched data (#1522) the first render is complete: no skeleton, no fetch.
   const [state, setState] = useState(() =>
@@ -142,7 +151,8 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     }
     setState({ loading: false, ...invoice });
   }, [id]);
-  const wallet = useWallet();
+  // Without a WalletProvider (isolated renders, embeds) fall back to Freighter directly.
+  const wallet = useOptionalWallet() ?? FALLBACK_WALLET;
   const chain = useOnChainFund(id, refreshInvoice);
   // Prefer the account explicitly connected for signing; fall back to the detected wallet.
   const investorAddress = chain.address || wallet.address || walletAddress;
