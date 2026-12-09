@@ -20,12 +20,9 @@ vi.mock("@/lib/stellar/freighter", async (importOriginal) => ({
   connectFreighter: vi.fn(),
   signWithFreighter: vi.fn(),
   // The funding hook checks the wallet network before signing (#1539).
-  getNetworkName: vi.fn(async () => "TESTNET"),
-  // The network guard (#1539) reads Freighter's network before signing.
-  getNetworkName: async () => "TESTNET",
   getNetworkName: vi.fn(async () => "testnet"),
 }));
-vi.mock("@/lib/stellar/fund", () => ({ submitFund: vi.fn() }));
+vi.mock("@/lib/stellar/fund", () => ({ submitFund: vi.fn(), prepareFund: vi.fn(), signAndSubmit: vi.fn() }));
 vi.mock("@/components/wallet/BalanceHint", () => ({ default: () => null }));
 vi.mock("@/components/escrow/FundersTable", () => ({ default: () => null }));
 vi.mock("@/components/invest/ExitPanel", () => ({ default: () => null }));
@@ -37,8 +34,9 @@ vi.mock("next/link", () => ({
 
 import { getInvoice, fundInvoice } from "@/lib/api";
 import { connectFreighter } from "@/lib/stellar/freighter";
-import { submitFund } from "@/lib/stellar/fund";
+import { prepareFund } from "@/lib/stellar/fund";
 import InvoiceDetail from "@/app/marketplace/[id]/InvoiceDetail";
+import { TxTrackerProvider } from "@/components/TxTrackerProvider.jsx";
 
 const XLM = 10000000n;
 const invoice = {
@@ -57,7 +55,7 @@ const openRules = {
 function setup(constraintsResult, invoiceOverride) {
   getInvoice.mockResolvedValue({ data: { ...invoice, ...invoiceOverride }, offline: false });
   const loadConstraintsFn = vi.fn().mockResolvedValue(constraintsResult);
-  render(<InvoiceDetail id="INV_0001" loadConstraintsFn={loadConstraintsFn} />);
+  render(<InvoiceDetail id="INV_0001" loadConstraintsFn={loadConstraintsFn} />, { wrapper: TxTrackerProvider });
   return { loadConstraintsFn };
 }
 
@@ -71,7 +69,8 @@ async function connectWallet(user) {
 beforeEach(() => {
   vi.clearAllMocks();
   connectFreighter.mockResolvedValue(WALLET);
-  submitFund.mockResolvedValue({ status: "SUCCESS", hash: "a".repeat(64) });
+  // Funding opens a review step (#1479): the first click prepares, it does not sign.
+  prepareFund.mockResolvedValue({ prepared: { toXDR: () => "xdr" }, fee: "100", minResourceFee: "100", hash: "a".repeat(64) });
 });
 
 afterEach(cleanup);
@@ -125,7 +124,7 @@ describe("InvoiceDetail fund form with escrow constraints", () => {
     expect(document.getElementById("amount-error").textContent).toMatch(/per-investor cap/);
     expect(screen.getByRole("button", { name: "Sign & fund" }).disabled).toBe(true);
     expect(fundInvoice).not.toHaveBeenCalled();
-    expect(submitFund).not.toHaveBeenCalled();
+    expect(prepareFund).not.toHaveBeenCalled();
   });
 
   it("accepts an amount within every bound and submits", async () => {
@@ -136,15 +135,15 @@ describe("InvoiceDetail fund form with escrow constraints", () => {
     await user.type(input, "250");
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign & fund" }).disabled).toBe(false));
     await user.click(screen.getByRole("button", { name: "Sign & fund" }));
-    await waitFor(() => expect(submitFund).toHaveBeenCalledTimes(1));
-    expect(submitFund.mock.calls[0][0].amountStroops).toBe(250n * XLM);
+    await waitFor(() => expect(prepareFund).toHaveBeenCalledTimes(1));
+    expect(prepareFund.mock.calls[0][0].amountStroops).toBe(250n * XLM);
     expect(fundInvoice).not.toHaveBeenCalled();
   });
 
   it("falls back to amount > 0 validation when the read fails", async () => {
     getInvoice.mockResolvedValue({ data: invoice, offline: false });
     const loadConstraintsFn = vi.fn().mockRejectedValue(new Error("rpc down"));
-    render(<InvoiceDetail id="INV_0001" loadConstraintsFn={loadConstraintsFn} />);
+    render(<InvoiceDetail id="INV_0001" loadConstraintsFn={loadConstraintsFn} />, { wrapper: TxTrackerProvider });
     const user = userEvent.setup();
     const input = await screen.findByLabelText(/Amount/);
     expect(await screen.findByText(/falling back to basic validation/)).toBeTruthy();
@@ -153,8 +152,8 @@ describe("InvoiceDetail fund form with escrow constraints", () => {
     const btn = screen.getByRole("button", { name: "Sign & fund" });
     await waitFor(() => expect(btn.disabled).toBe(false));
     await user.click(btn);
-    await waitFor(() => expect(submitFund).toHaveBeenCalledTimes(1));
-    expect(submitFund.mock.calls[0][0].amountStroops).toBe(25n * XLM);
+    await waitFor(() => expect(prepareFund).toHaveBeenCalledTimes(1));
+    expect(prepareFund.mock.calls[0][0].amountStroops).toBe(25n * XLM);
   });
 
   it("skips constraint loading for off-chain invoices", async () => {

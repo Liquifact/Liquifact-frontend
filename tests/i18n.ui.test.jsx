@@ -5,6 +5,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { TxTrackerProvider } from "@/components/TxTrackerProvider.jsx";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { refreshRef } = vi.hoisted(() => ({ refreshRef: { current: () => {} } }));
@@ -176,7 +177,7 @@ const openRules = {
 function renderEs(ui) {
   return render(
     <I18nProvider locale="es" dict={getDictionary("es")}>
-      {ui}
+      <TxTrackerProvider>{ui}</TxTrackerProvider>
     </I18nProvider>,
   );
 }

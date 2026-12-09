@@ -62,7 +62,7 @@ describe("ToastProvider", () => {
         <CopyButton value="abc" />
       </ToastProvider>
     );
-    await user.click(screen.getByRole("button", { name: "Copy" }));
+    await user.click(screen.getByRole("button", { name: "Copy abc" }));
     expect(await screen.findByText("Couldn't copy — select and copy manually")).toBeInTheDocument();
   });
 });

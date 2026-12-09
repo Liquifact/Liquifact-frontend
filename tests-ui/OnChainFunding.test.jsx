@@ -1,7 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
-import { act, cleanup, render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import InvoiceDetail from "@/app/marketplace/[id]/InvoiceDetail";
 import { getInvoice, fundInvoice, getEscrowLive } from "@/lib/api";
@@ -19,29 +18,22 @@ vi.mock("@/lib/stellar/fund", () => ({
   prepareFund: vi.fn(),
   signAndSubmit: vi.fn(),
 }));
-vi.mock("@/lib/stellar/freighter", async (original) => ({ ...await original(), connectFreighter: vi.fn(), signWithFreighter: vi.fn() }));
-vi.mock("@/lib/stellar/networkGuard", () => ({
-  assertWalletNetwork: vi.fn(),
-  NetworkMismatchError: class NetworkMismatchError extends Error {},
-}));
-vi.mock("@/lib/stellar/fund", () => ({ submitFund: vi.fn() }));
-vi.mock("@/lib/stellar/pollTx.js", () => ({
-  pollTransaction: vi.fn(() => new Promise(() => {})),
-  RESULT: { SUCCESS: "SUCCESS", FAILED: "FAILED", NOT_FOUND_TIMEOUT: "NOT_FOUND_TIMEOUT" },
-}));
-vi.mock("@/lib/stellar/rpc.js", () => ({ getRpcServer: vi.fn() }));
-vi.mock("@/lib/stellar/freighter", () => ({
-  SignatureCancelled: class SignatureCancelled extends Error {
-    constructor() {
-      super("Signature cancelled");
-      this.name = "SignatureCancelled";
-    }
-  },
+vi.mock("@/lib/stellar/freighter", async (original) => ({
+  ...await original(),
   connectFreighter: vi.fn(),
   signWithFreighter: vi.fn(),
   getNetworkName: vi.fn(async () => "TESTNET"),
   getWalletAddress: vi.fn(async () => null),
 }));
+vi.mock("@/lib/stellar/networkGuard", () => ({
+  assertWalletNetwork: vi.fn(),
+  NetworkMismatchError: class NetworkMismatchError extends Error {},
+}));
+vi.mock("@/lib/stellar/pollTx.js", () => ({
+  pollTransaction: vi.fn(() => new Promise(() => {})),
+  RESULT: { SUCCESS: "SUCCESS", FAILED: "FAILED", NOT_FOUND_TIMEOUT: "NOT_FOUND_TIMEOUT" },
+}));
+vi.mock("@/lib/stellar/rpc.js", () => ({ getRpcServer: vi.fn(), extractSimError: vi.fn((raw) => raw) }));
 // Isolate the funding flow from the other on-chain panels on the page (no network in tests).
 vi.mock("@/components/escrow/TokenCheck", () => ({
   default: () => null,
@@ -49,17 +41,6 @@ vi.mock("@/components/escrow/TokenCheck", () => ({
 }));
 vi.mock("@/components/NotificationsProvider", () => ({
   useNotifications: () => ({ follow: vi.fn(), unfollow: vi.fn(), isFollowing: () => false }),
-}));
-vi.mock("@/lib/escrow/constraints", () => ({
-  CODES: {
-    PAUSED: "PAUSED",
-    LEGAL_HOLD: "LEGAL_HOLD",
-    DEADLINE_PASSED: "DEADLINE_PASSED",
-    NOT_OPEN: "NOT_OPEN",
-  },
-  loadConstraints: vi.fn(() => new Promise(() => {})),
-  validateContribution: vi.fn(() => ({ ok: true })),
-  maxFillAmount: vi.fn(() => null),
 }));
 vi.mock("@/lib/escrow/constraints", async (original) => ({ ...await original(), loadConstraints: vi.fn(() => new Promise(() => { })) }));
 vi.mock("@/components/wallet/BalanceHint", () => ({ default: () => null }));
@@ -131,13 +112,10 @@ test("in-flight submit cannot be triggered twice even through form events", asyn
   const confirmBtn = await screen.findByRole("button", { name: "Confirm & Sign" });
   fireEvent.click(confirmBtn);
   fireEvent.click(confirmBtn);
-  expect(signAndSubmit).toHaveBeenCalledTimes(1);
-  fireEvent.submit(button.closest("form")); fireEvent.submit(button.closest("form"));
-  await waitFor(() => expect(submitFund).toHaveBeenCalledTimes(1));
-  // The wallet network check (#1539) runs before submitFund, so wait for the first submit to land.
   await screen.findByRole("button", { name: /Waiting for signature/ });
-  // The wallet network check (#1539) resolves before submitFund runs.
-  await waitFor(() => expect(submitFund).toHaveBeenCalledTimes(1));
+  fireEvent.submit(button.closest("form")); fireEvent.submit(button.closest("form"));
+  expect(signAndSubmit).toHaveBeenCalledTimes(1);
+  expect(prepareFund).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: /Waiting for signature/ }).disabled).toBe(true);
   finish({ status: "SUCCESS", hash });
   await screen.findByText("Confirmed");
@@ -211,11 +189,12 @@ for (const status of [RESULT.SUCCESS, RESULT.FAILED]) {
   test(`tracker ${status.toLowerCase()} resolution unblocks funding and refreshes invoice`, async () => {
     let resolvePoll;
     pollTransaction.mockImplementationOnce(() => new Promise((resolve) => { resolvePoll = resolve; }));
-    submitFund.mockResolvedValue({ status: "TIMEOUT", hash });
+    signAndSubmit.mockResolvedValue({ status: "TIMEOUT", hash });
     const user = await setup();
     await connect(user);
     await user.type(screen.getByLabelText("Amount (XLM)"), "1");
     await user.click(screen.getByRole("button", { name: "Sign & fund" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm & Sign" }));
     await screen.findByText("Pending confirmation");
     await waitFor(() => expect(resolvePoll).toBeTypeOf("function"));
 

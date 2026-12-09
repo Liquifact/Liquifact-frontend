@@ -8,6 +8,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InvoiceDetail from "@/app/marketplace/[id]/InvoiceDetail";
+import { TxTrackerProvider } from "@/components/TxTrackerProvider.jsx";
 
 const { apiMock } = vi.hoisted(() => {
   const apiMock = {
@@ -89,7 +90,7 @@ describe("InvoiceDetail escrow resolution and ContractCard integration", () => {
       },
     });
 
-    render(<InvoiceDetail id="INV_0001" />);
+    render(<InvoiceDetail id="INV_0001" />, { wrapper: TxTrackerProvider });
 
     await waitFor(() => {
       expect(screen.getByText("Acme Components Ltd")).toBeInTheDocument();
@@ -122,7 +123,7 @@ describe("InvoiceDetail escrow resolution and ContractCard integration", () => {
       },
     });
 
-    render(<InvoiceDetail id="INV_0099" />);
+    render(<InvoiceDetail id="INV_0099" />, { wrapper: TxTrackerProvider });
 
     await waitFor(() => {
       expect(screen.getByText("Custom Escrow Corp")).toBeInTheDocument();
@@ -151,7 +152,7 @@ describe("InvoiceDetail escrow resolution and ContractCard integration", () => {
       },
     });
 
-    render(<InvoiceDetail id="INV_UNREGISTERED" />);
+    render(<InvoiceDetail id="INV_UNREGISTERED" />, { wrapper: TxTrackerProvider });
 
     await waitFor(() => {
       expect(screen.getByText("Unregistered Invoice Ltd")).toBeInTheDocument();
@@ -185,7 +186,7 @@ describe("InvoiceDetail escrow resolution and ContractCard integration", () => {
       },
     });
 
-    render(<InvoiceDetail id="INV_0001" />);
+    render(<InvoiceDetail id="INV_0001" />, { wrapper: TxTrackerProvider });
 
     await waitFor(() => {
       expect(screen.getByText("Tampered Escrow Ltd")).toBeInTheDocument();
@@ -218,7 +219,7 @@ describe("InvoiceDetail escrow resolution and ContractCard integration", () => {
       },
     });
 
-    render(<InvoiceDetail id="INV_0002" />);
+    render(<InvoiceDetail id="INV_0002" />, { wrapper: TxTrackerProvider });
 
     await waitFor(() => {
       expect(screen.getByText("Northwind Textiles")).toBeInTheDocument();
@@ -270,7 +271,7 @@ describe("InvoiceDetail server prefetch (#1522)", () => {
       return new Promise(() => {});
     });
 
-    const { container } = render(<InvoiceDetail id="INV_0002" initialInvoice={SERVER_INVOICE} />);
+    const { container } = render(<InvoiceDetail id="INV_0002" initialInvoice={SERVER_INVOICE} />, { wrapper: TxTrackerProvider });
 
     // Content is there synchronously: no skeleton and nothing awaited.
     expect(screen.getByRole("heading", { level: 1, name: "Northwind Textiles" })).toBeInTheDocument();
@@ -283,7 +284,7 @@ describe("InvoiceDetail server prefetch (#1522)", () => {
   it("revalidates after mount and shows fresher data", async () => {
     apiMock.getInvoice.mockResolvedValueOnce({ data: { ...SERVER_INVOICE, sme: "Northwind Textiles Group" }, offline: false });
 
-    render(<InvoiceDetail id="INV_0002" initialInvoice={SERVER_INVOICE} />);
+    render(<InvoiceDetail id="INV_0002" initialInvoice={SERVER_INVOICE} />, { wrapper: TxTrackerProvider });
 
     expect(screen.getByText("Northwind Textiles")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("Northwind Textiles Group")).toBeInTheDocument());
@@ -294,7 +295,7 @@ describe("InvoiceDetail server prefetch (#1522)", () => {
   it("keeps server data when background revalidation falls back offline", async () => {
     apiMock.getInvoice.mockResolvedValueOnce({ data: { ...SERVER_INVOICE, sme: "Demo Fallback Ltd" }, offline: true });
 
-    render(<InvoiceDetail id="INV_0002" initialInvoice={SERVER_INVOICE} />);
+    render(<InvoiceDetail id="INV_0002" initialInvoice={SERVER_INVOICE} />, { wrapper: TxTrackerProvider });
 
     await waitFor(() => expect(screen.getByText(/funding is unavailable while the api is unreachable/i)).toBeInTheDocument());
     expect(screen.getByText("Northwind Textiles")).toBeInTheDocument();
@@ -304,8 +305,8 @@ describe("InvoiceDetail server prefetch (#1522)", () => {
   it("applies new initial data after a router refresh", async () => {
     apiMock.getInvoice.mockReturnValue(new Promise(() => {}));
 
-    const { rerender } = render(<InvoiceDetail id="INV_0002" initialInvoice={SERVER_INVOICE} />);
-    rerender(<InvoiceDetail id="INV_0002" initialInvoice={{ ...SERVER_INVOICE, sme: "Refreshed Textiles" }} />);
+    const { rerender } = render(<InvoiceDetail id="INV_0002" initialInvoice={SERVER_INVOICE} />, { wrapper: TxTrackerProvider });
+    rerender(<InvoiceDetail id="INV_0002" initialInvoice={{ ...SERVER_INVOICE, sme: "Refreshed Textiles" }} />, { wrapper: TxTrackerProvider });
 
     await waitFor(() => expect(screen.getByText("Refreshed Textiles")).toBeInTheDocument());
   });
@@ -313,7 +314,7 @@ describe("InvoiceDetail server prefetch (#1522)", () => {
   it("still loads on the client when no initial data is passed", async () => {
     apiMock.getInvoice.mockResolvedValueOnce({ data: SERVER_INVOICE, offline: false });
 
-    const { container } = render(<InvoiceDetail id="INV_0002" />);
+    const { container } = render(<InvoiceDetail id="INV_0002" />, { wrapper: TxTrackerProvider });
 
     expect(container.querySelector(".skeleton")).not.toBeNull();
     await waitFor(() => expect(screen.getByText("Northwind Textiles")).toBeInTheDocument());
