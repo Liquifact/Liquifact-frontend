@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { stroopsToDisplay } from "@/lib/stellar/amount";
-import { useT } from "@/lib/i18n/I18nProvider";
+import { formatRelative } from "@/lib/timeline";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 
 function formatDeadline(t, unixSeconds, nowMs = Date.now()) {
   if (unixSeconds === null || unixSeconds === undefined) return t("rules.noDeadline");
@@ -29,6 +31,17 @@ function RuleRow({ label, value, tone }) {
   );
 }
 
+function PauseTiming({ remainingSecs, nowMs, locale, t }) {
+  const [endsAt] = useState(() => Date.now() + remainingSecs * 1000);
+  return (
+    <p className="rules-timing">
+      {endsAt <= nowMs
+        ? t("rules.resumesNow")
+        : t("rules.resumesIn", { relative: formatRelative(endsAt, nowMs, locale) })}
+    </p>
+  );
+}
+
 /**
  * Compact "Escrow rules" list for one on-chain invoice: the funding
  * constraints read from the escrow contract, with status flags.
@@ -38,9 +51,23 @@ function RuleRow({ label, value, tone }) {
  */
 export default function EscrowRules({ constraints, currency = "XLM" }) {
   const t = useT();
+  const locale = useLocale();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   if (!constraints) return null;
   const c = constraints;
   const fmt = (v) => (v === null || v === undefined ? t("rules.unknown") : `${stroopsToDisplay(v)} ${currency}`);
+  const legalHoldTiming =
+    c.legalHold === true && c.legalHoldClearableAt !== null && c.legalHoldClearableAt !== undefined
+      ? c.legalHoldClearableAt * 1000 <= nowMs
+        ? t("rules.holdCanBeClearedNow")
+        : t("rules.holdCanBeCleared", {
+            relative: formatRelative(c.legalHoldClearableAt * 1000, nowMs, locale),
+          })
+      : null;
 
   const flags = [];
   if (c.paused === true) flags.push({ key: "paused", icon: "⏸", text: t("rules.flag.paused"), tone: "bad" });
@@ -66,6 +93,16 @@ export default function EscrowRules({ constraints, currency = "XLM" }) {
           </li>
         ))}
       </ul>
+      {c.paused === true && c.pauseRemainingSecs !== null && c.pauseRemainingSecs !== undefined && (
+        <PauseTiming
+          key={c.pauseRemainingSecs}
+          remainingSecs={c.pauseRemainingSecs}
+          nowMs={nowMs}
+          locale={locale}
+          t={t}
+        />
+      )}
+      {legalHoldTiming && <p className="rules-timing">{legalHoldTiming}</p>}
       {Array.isArray(c.errors) && c.errors.length > 0 && (
         <p className="rules-partial" role="status">
           {t("rules.partial")}
