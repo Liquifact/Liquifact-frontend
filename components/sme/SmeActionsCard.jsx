@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { calculateNetWithdrawal, deriveSmeActions } from "@/lib/smeActions";
-import { getPublicKey } from "@/lib/stellar/freighter";
 import { readSmeEscrow, submitSmeAction } from "@/lib/stellar/soroban";
+import { isSignatureCancelled } from "@/lib/stellar/wallet/adapter";
+import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter";
+import { createAdapterSigner, selectWalletAdapter } from "@/lib/stellar/wallet/signer";
+import { useOptionalWallet } from "@/components/wallet/WalletProvider.jsx";
 
 const STROOPS_PER_TOKEN = 10_000_000n;
 
@@ -30,9 +33,17 @@ export default function SmeActionsCard({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState(null);
   const dialogRef = useRef(null);
+  const walletContext = useOptionalWallet();
+  const activeAdapter = selectWalletAdapter(walletContext) || (walletContext ? null : freighterAdapter);
+
+  const resolveAddress = useCallback(async () => {
+    if (!walletContext) return freighterAdapter.getAddress();
+    if (walletContext.address) return walletContext.address;
+    return walletContext.getAddress();
+  }, [walletContext]);
 
   const refresh = useCallback(async (source) => {
-    const currentWallet = source || await getPublicKey();
+    const currentWallet = source || await resolveAddress();
     if (!currentWallet) {
       setWallet(null);
       setSnapshot(null);
@@ -44,17 +55,12 @@ export default function SmeActionsCard({
     result.netWithdrawal = calculateNetWithdrawal(fundedAmount, result.protocolFeeBps);
     setSnapshot(result);
     setLoadError(null);
-  }, [contractId]);
+  }, [contractId, resolveAddress]);
 
   useEffect(() => {
     let active = true;
-    getPublicKey().then(async (key) => {
-      if (!active || !key) return;
-      try {
-        await refresh(key);
-      } catch (error) {
-        if (active) setLoadError(error.message || "Could not load escrow readiness.");
-      }
+    refresh().catch((error) => {
+      if (active) setLoadError(error.message || "Could not load escrow readiness.");
     });
     return () => {
       active = false;
@@ -81,11 +87,16 @@ export default function SmeActionsCard({
     setPending(true);
     setMessage(null);
     try {
-      const { hash } = await submitSmeAction({
+      const options = {
         contractId,
         source: wallet,
         method: selectedAction,
-      });
+      };
+      if (activeAdapter) {
+        options.sign = createAdapterSigner(activeAdapter, { address: wallet });
+        options.getNetwork = () => activeAdapter.getNetwork();
+      }
+      const { hash } = await submitSmeAction(options);
       setMessage({ kind: "ok", text: `Transaction confirmed: ${hash}` });
       setSelectedAction(null);
       if (dialogRef.current?.open) dialogRef.current.close();
@@ -99,6 +110,12 @@ export default function SmeActionsCard({
         });
       }
     } catch (error) {
+      if (isSignatureCancelled(error) || error?.userCancelled) {
+        setMessage({ kind: "neutral", text: "Signature cancelled" });
+        setSelectedAction(null);
+        if (dialogRef.current?.open) dialogRef.current.close();
+        return;
+      }
       setMessage({
         kind: "err",
         text: error.message || "The transaction was rejected or failed.",
