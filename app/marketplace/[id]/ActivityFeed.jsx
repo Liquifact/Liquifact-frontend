@@ -62,15 +62,20 @@ export default function ActivityFeed({ invoiceId }) {
     };
   }, [invoiceId]);
 
-  useEffect(() => {
-    loadedRef.current = false;
-    cursorRef.current = null;
+  const [prevInvoiceId, setPrevInvoiceId] = useState(invoiceId);
+  if (prevInvoiceId !== invoiceId) {
+    setPrevInvoiceId(invoiceId);
     setEvents([]);
     setCursor(null);
     setError(null);
     setLastUpdated(null);
     setAnnouncement("");
     setStatus("loading");
+  }
+
+  useEffect(() => {
+    loadedRef.current = false;
+    cursorRef.current = null;
 
     const poller = createActivityPoller({
       fetchPage,

@@ -48,7 +48,13 @@ export default function SavedSearches({ currentQuery, onApply }) {
 
   // Read storage after mount only, so server and first client render match.
   useEffect(() => {
-    setItems(listSavedSearches());
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setItems(listSavedSearches());
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const close = useCallback((restoreFocus) => {
@@ -58,8 +64,6 @@ export default function SavedSearches({ currentQuery, onApply }) {
 
   useEffect(() => {
     if (!open) return undefined;
-    // Re-read in case another tab changed the list.
-    setItems(listSavedSearches());
     inputRef.current?.focus();
 
     function onKeyDown(e) {
@@ -86,7 +90,10 @@ export default function SavedSearches({ currentQuery, onApply }) {
 
   function toggle() {
     setStatus({ kind: "", text: "" });
-    setOpen((o) => !o);
+    const nextOpen = !open;
+    // Re-read in case another tab changed the list.
+    if (nextOpen) setItems(listSavedSearches());
+    setOpen(nextOpen);
   }
 
   function errorText(code) {
