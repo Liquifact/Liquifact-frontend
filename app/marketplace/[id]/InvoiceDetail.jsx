@@ -30,6 +30,7 @@ import { bpsToPercent, formatAmount, formatDate, fundedPercent, shortAddress } f
 import * as money from "@/lib/money";
 import { computeListMedians, scoreInvoice } from "@/lib/risk";
 import { loadConstraints, validateContribution, maxFillAmount, CODES } from "@/lib/escrow/constraints";
+import { loadFees } from "@/lib/escrow/fees";
 import { parseToStroops, remainingStroops, stroopsToDisplay } from "@/lib/stellar/amount";
 import { getDefaultStore } from "@/lib/stellar/txStore";
 import { useOnChainFund } from "@/lib/hooks/useOnChainFund";
@@ -121,7 +122,7 @@ const FALLBACK_WALLET = Object.freeze({
   openPicker: () => {},
 });
 
-export default function InvoiceDetail({ id, initialInvoice = null, loadConstraintsFn = loadConstraints }) {
+export default function InvoiceDetail({ id, initialInvoice = null, loadConstraintsFn = loadConstraints, loadFeesFn = loadFees }) {
   // With server-prefetched data (#1522) the first render is complete: no skeleton, no fetch.
   const [state, setState] = useState(() =>
     initialInvoice ? { loading: false, data: initialInvoice, offline: false } : { loading: true, data: null, offline: false },
@@ -133,6 +134,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const toast = useOptionalToast();
   const [busy, setBusy] = useState(false);
   const [rules, setRules] = useState({ loading: false, data: null, error: null });
+  const [fees, setFees] = useState({ loading: false, data: null, error: null });
   const { follow, unfollow, isFollowing } = useNotifications();
   const [walletAddress, setWalletAddress] = useState(null);
   const [balanceValidation, setBalanceValidation] = useState({ ok: true, message: null });
@@ -191,6 +193,21 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
 
   const inv = state.data;
 
+  // Read the escrow's fee parameters once per page view (on-chain only).
+  useEffect(() => {
+    if (!inv?.onChain) return undefined;
+    let alive = true;
+    const feeContractId = escrowFor(inv)?.contractId || CONTRACT_ID;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Fetch escrow fees on mount
+    setFees({ loading: true, data: null, error: null });
+    loadFeesFn({ contractId: feeContractId })
+      .then((data) => alive && setFees({ loading: false, data, error: null }))
+      .catch((err) => alive && setFees({ loading: false, data: null, error: err?.message || "fee read failed" }));
+    return () => {
+      alive = false;
+    };
+  }, [inv, loadFeesFn]);
+
   // Read the escrow's funding constraints once per page view (on-chain only).
   useEffect(() => {
     if (!inv?.onChain) return undefined;
@@ -242,6 +259,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
             hash: result.hash,
             label: `Fund ${inv.id} (${fundedInput} ${inv.currency || "USDC"})`,
             invoiceId: inv.id,
+            performanceFeeBps: fees.data?.performanceFeeBps ?? null,
           });
           store.update(result.hash, { status: "SUCCESS" });
         } catch {
@@ -280,6 +298,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
               hash: result.hash,
               label: t("invoice.txLabel", { id: inv.id, amount: fundedInput, currency: inv.currency || "USDC" }),
               invoiceId: inv.id,
+              performanceFeeBps: fees.data?.performanceFeeBps ?? null,
             });
             store.update(result.hash, { status: "SUCCESS" });
           } catch {
@@ -584,6 +603,9 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 escrow={chain.review.escrow || escrow?.contractId || CONTRACT_ID}
                 fee={chain.review.fee}
                 network={chain.review.network || NETWORK}
+                yieldBps={inv.yieldBps}
+                fees={fees.data}
+                feeError={fees.error}
                 onConfirm={handleConfirmReview}
                 onCancel={chain.cancel}
                 busy={chain.busy}
@@ -614,6 +636,8 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
             yieldBps={inv.yieldBps}
             dueDate={inv.dueDate}
             currency={inv.currency || "USDC"}
+            fees={inv.onChain ? fees.data : null}
+            feeError={inv.onChain ? fees.error : null}
           />
         </div>
 
