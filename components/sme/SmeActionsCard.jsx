@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { calculateNetWithdrawal, deriveSmeActions } from "@/lib/smeActions";
 import { getPublicKey } from "@/lib/stellar/freighter";
+import { explorerTxUrl } from "@/lib/stellar/index";
 import { readSmeEscrow, submitSmeAction } from "@/lib/stellar/soroban";
 
 const STROOPS_PER_TOKEN = 10_000_000n;
@@ -81,11 +82,21 @@ export default function SmeActionsCard({
     setPending(true);
     setMessage(null);
     try {
-      const { hash } = await submitSmeAction({
+      const { hash, status } = await submitSmeAction({
         contractId,
         source: wallet,
         method: selectedAction,
       });
+      if (status === "pending") {
+        setMessage({
+          kind: "ok",
+          text: `Transaction submitted (${hash}) and is still pending confirmation.`,
+          href: explorerTxUrl(hash),
+        });
+        setSelectedAction(null);
+        if (dialogRef.current?.open) dialogRef.current.close();
+        return;
+      }
       setMessage({ kind: "ok", text: `Transaction confirmed: ${hash}` });
       setSelectedAction(null);
       if (dialogRef.current?.open) dialogRef.current.close();
@@ -174,6 +185,14 @@ export default function SmeActionsCard({
       {message && (
         <p className={`notice notice-${message.kind}`} role="status" aria-live="polite">
           {message.text}
+          {message.href && (
+            <>
+              {" "}
+              <a href={message.href} target="_blank" rel="noreferrer">
+                View on Stellar Explorer
+              </a>
+            </>
+          )}
         </p>
       )}
       <dialog

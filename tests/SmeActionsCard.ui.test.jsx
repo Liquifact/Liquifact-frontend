@@ -90,4 +90,13 @@ describe("SmeActionsCard", () => {
     expect(await screen.findByText("User rejected the request.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Confirm and sign" }).disabled).toBe(false);
   });
+
+  it("shows a pending notice with an explorer link on polling timeout", async () => {
+    submitSmeAction.mockResolvedValue({ hash: "TX_PENDING_HASH", status: "pending" });
+    render(<SmeActionsCard contractId="CESCROW" currency="USDC" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Withdraw liquidity" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and sign" }));
+    const link = await screen.findByRole("link", { name: "View on Stellar Explorer" });
+    expect(link.getAttribute("href")).toContain("/tx/TX_PENDING_HASH");
+  });
 });
