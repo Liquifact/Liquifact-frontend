@@ -36,6 +36,8 @@ import { useOnChainFund } from "@/lib/hooks/useOnChainFund";
 import { CONTRACT_ID, NETWORK } from "@/lib/config";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { rich, translateKnown } from "@/lib/i18n/rich";
+import { loadGovernance, governanceAlerts } from "@/lib/escrow/governance";
+import { simulateContractCall } from "@/lib/stellar/soroban";
 
 const ESCROW_STATUSES = ["open", "funded", "settled", "withdrawn", "cancelled"];
 
@@ -204,6 +206,30 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
       alive = false;
     };
   }, [inv?.onChain, loadConstraintsFn]);
+
+  // Load governance data (version, pending admin/upgrade/fee schedule, etc.)
+  const [govState, setGovState] = useState(null);
+  const [govAlerts, setGovAlerts] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    const invitationId = inv?.id;
+    if (!invitationId) return () => { alive = false };
+    // Use the escrow contract from the invoice
+    const escrow = escrowFor(inv);
+    const contractId = escrow?.contractId;
+    if (!contractId) return () => { alive = false };
+    try {
+      const governance = loadGovernance({ contractId, call: simulateContractCall });
+      setGovState(governance);
+      // Compute alerts with approximate current time
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      setGovAlerts(governanceAlerts(governance, nowSeconds));
+    } catch (err) {
+      setGovState(null);
+      setGovAlerts([]);
+    }
+    return () => { alive = false };
+  }, [inv?.id]);
 
   // Status-level blockers (paused / legal hold / deadline / not open) apply
   // regardless of the typed amount; checked with a zero amount so amount
@@ -641,6 +667,15 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 <div className="notice notice-warn" role="alert">
                   {t("invoice.contractNotRegistered")}
                 </div>
+              )}
+              {/* Warning banner for pending governance changes }}
+              {govAlerts.length > 0 && (
+                <div className="notice notice-warn" style={{ marginTop: 12, padding: 12, borderRadius: 4 }}>
+                  <strong>{t("governance.title")}:</strong> {govAlerts.map((a, i) => (
+                    <React.Fragment key={i}>
+                      {a.title}: {a.detail}
+                    </React.Fragment>
+                  ))}</div>
               )}
             </div>
             <FundersTable currency={inv.currency} />
