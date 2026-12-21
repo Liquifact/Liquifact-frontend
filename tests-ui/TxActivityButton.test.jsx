@@ -3,10 +3,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act, renderHook } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, renderHook, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TxTrackerProvider, useTxTracker } from "@/components/TxTrackerProvider.jsx";
 import TxActivityButton from "@/components/TxActivityButton.jsx";
+import { I18nProvider } from "@/lib/i18n/I18nProvider.jsx";
+import { getDictionary } from "@/lib/i18n/index.js";
 import { createTxStore, STATUS } from "@/lib/stellar/txStore.js";
 
 // ── Mock Storage for Tests ────────────────────────────────────────────────────
@@ -51,7 +53,7 @@ vi.mock("@/lib/stellar/index.js", async (importOriginal) => {
 
 // Mock formatDate
 vi.mock("@/lib/format.js", () => ({
-  formatDate: (iso) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }),
+  formatDate: (iso, locale = "en-US") => new Date(iso).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" }),
 }));
 
 // Mock CopyButton
@@ -65,6 +67,14 @@ vi.mock("@/components/CopyButton.jsx", () => ({
 
 function TestWrapper({ children }) {
   return <TxTrackerProvider>{children}</TxTrackerProvider>;
+}
+
+function SpanishWrapper({ children }) {
+  return (
+    <I18nProvider locale="es" dict={getDictionary("es")}>
+      <TxTrackerProvider>{children}</TxTrackerProvider>
+    </I18nProvider>
+  );
 }
 
 // Helper to add test transactions directly to the store
@@ -330,6 +340,53 @@ describe("TxActivityButton - accessibility", () => {
     expect(liveRegion).toHaveAttribute("aria-live", "polite");
     expect(liveRegion).toHaveAttribute("aria-atomic", "true");
     expect(liveRegion).toHaveClass("visually-hidden");
+  });
+});
+
+describe("TxActivityButton - Spanish locale", () => {
+  it("renders Spanish headings, aria-labels, statuses and relative times", async () => {
+    testTxStore.add({
+      hash: "e".repeat(64),
+      label: "Fondo INV_ES",
+      invoiceId: "INV_ES",
+      createdAt: Date.now() - 5 * 60 * 1000,
+    });
+    testTxStore.add({
+      hash: "f".repeat(64),
+      label: "Pago confirmado",
+      invoiceId: "INV_ES_2",
+      createdAt: Date.now() - 2 * 60 * 60 * 1000,
+    });
+    testTxStore.update("f".repeat(64), { status: STATUS.SUCCESS });
+
+    render(<SpanishWrapper><TxActivityButton /></SpanishWrapper>);
+
+    const button = await screen.findByRole("button", { name: "Transacciones, 1 pendiente" });
+    await userEvent.click(button);
+
+    const dialog = screen.getByRole("dialog", { name: "Actividad de transacciones" });
+    expect(within(dialog).getByRole("button", { name: "Cerrar actividad de transacciones" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("list", { name: "Transacciones" })).toBeInTheDocument();
+    expect(within(dialog).getByText("Pendientes (1)")).toBeInTheDocument();
+    expect(within(dialog).getByText("Completadas (1)")).toBeInTheDocument();
+    expect(within(dialog).getByText("Factura: INV_ES")).toBeInTheDocument();
+    expect(within(dialog).getByText("hace 5 min")).toBeInTheDocument();
+    expect(within(dialog).getByText("hace 2 horas")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Ver Fondo INV_ES en stellar.expert" })).toHaveTextContent("Ver ↗");
+    expect(within(dialog).getAllByRole("button", { name: "Copiar hash" })).toHaveLength(2);
+    expect(within(dialog).getByRole("link", { name: "Ver historial completo de transacciones" })).toBeInTheDocument();
+    expect(dialog.querySelector(".tx-status-pending")).toHaveTextContent("Pendiente");
+    expect(dialog.querySelector(".tx-status-success")).toHaveTextContent("Confirmada");
+  });
+
+  it("renders the Spanish empty state", async () => {
+    render(<SpanishWrapper><TxActivityButton /></SpanishWrapper>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Transacciones" }));
+    expect(screen.getByText("Aún no hay transacciones")).toBeInTheDocument();
+    expect(
+      screen.getByText("Las transacciones que envíes aparecerán aquí con actualizaciones de estado en directo."),
+    ).toBeInTheDocument();
   });
 });
 

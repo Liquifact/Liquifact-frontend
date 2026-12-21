@@ -6,10 +6,13 @@ import { getInvoice } from "@/lib/api";
 import { NETWORK } from "@/lib/config";
 import { formatDate, shortAddress } from "@/lib/format";
 import { buildReceipt } from "@/lib/receipt";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { getWalletAddress } from "@/lib/stellar/freighter";
 import { getDefaultStore } from "@/lib/stellar/txStore";
 
 export default function Receipt({ invoiceId, txHash }) {
+  const t = useT();
+  const locale = useLocale();
   const [state, setState] = useState({ loading: true, receipt: null });
 
   useEffect(() => {
@@ -40,6 +43,7 @@ export default function Receipt({ invoiceId, txHash }) {
         invoice: invRes?.data || null,
         investor: wallet,
         network: NETWORK,
+        locale,
       });
 
       setState({ loading: false, receipt });
@@ -49,7 +53,7 @@ export default function Receipt({ invoiceId, txHash }) {
     return () => {
       alive = false;
     };
-  }, [invoiceId, txHash]);
+  }, [invoiceId, txHash, locale]);
 
   if (state.loading) {
     return (
@@ -67,16 +71,16 @@ export default function Receipt({ invoiceId, txHash }) {
     return (
       <section className="section">
         <div className="container center">
-          <h1 style={{ fontSize: "2rem" }}>Receipt not found</h1>
+          <h1 style={{ fontSize: "2rem" }}>{t("receipt.notFoundTitle")}</h1>
           <p className="lead">
-            We couldn&apos;t find a confirmed funding receipt for this invoice and transaction hash in your local transaction history.
+            {t("receipt.notFoundBody")}
           </p>
           <div className="receipt-actions no-print" style={{ justifyContent: "center", marginTop: 20 }}>
             <Link href={`/marketplace/${encodeURIComponent(invoiceId)}`} className="btn btn-primary">
-              Back to invoice
+              {t("receipt.backToInvoice")}
             </Link>
             <Link href="/marketplace" className="btn btn-ghost">
-              Marketplace
+              {t("receipt.marketplace")}
             </Link>
           </div>
         </div>
@@ -89,63 +93,63 @@ export default function Receipt({ invoiceId, txHash }) {
       <div className="container" style={{ maxWidth: 760 }}>
         <div className="receipt-actions no-print" style={{ marginBottom: 18 }}>
           <Link href={`/marketplace/${encodeURIComponent(receipt.invoiceId)}`} className="muted">
-            ← Back to invoice {receipt.invoiceId}
+            {t("receipt.backToInvoiceId", { id: receipt.invoiceId })}
           </Link>
           <button type="button" className="btn btn-primary focus-ring" onClick={() => window.print()}>
-            Print receipt
+            {t("receipt.print")}
           </button>
         </div>
 
-        <article className="card receipt-card" aria-label="Funding receipt">
+        <article className="card receipt-card" aria-label={t("receipt.cardAria")}>
           <header className="receipt-header">
             <div>
-              <div className="invoice-id">LiquiFact · On-Chain Funding Receipt</div>
+              <div className="invoice-id">{t("receipt.kicker")}</div>
               <h1 style={{ fontSize: "1.6rem", margin: "4px 0" }}>{receipt.sme || receipt.invoiceId}</h1>
-              {receipt.debtor && <div className="muted">Debtor: {receipt.debtor}</div>}
+              {receipt.debtor && <div className="muted">{t("receipt.debtor", { name: receipt.debtor })}</div>}
             </div>
             <div style={{ textAlign: "right" }}>
               <span className="badge">{receipt.network}</span>
               <div className="muted" style={{ fontSize: "0.85rem", marginTop: 6 }}>
-                Issued {formatDate(receipt.issuedAt)}
+                {t("receipt.issued", { date: formatDate(receipt.issuedAt, locale) })}
               </div>
             </div>
           </header>
 
           <div className="receipt-section">
-            <h2>Contribution</h2>
+            <h2>{t("receipt.contribution")}</h2>
             <div className="kv" style={{ marginTop: 10 }}>
               <div>
-                <span className="k">Amount funded</span>
-                <strong>{receipt.amountFormatted || receipt.label || "Confirmed"}</strong>
+                <span className="k">{t("receipt.amountFunded")}</span>
+                <strong>{receipt.amountFormatted || receipt.label || t("receipt.confirmed")}</strong>
               </div>
               <div>
-                <span className="k">Status</span>
-                Confirmed
+                <span className="k">{t("receipt.status")}</span>
+                {t("receipt.confirmed")}
               </div>
               <div>
-                <span className="k">Network</span>
+                <span className="k">{t("receipt.network")}</span>
                 <span className="mono">{receipt.network}</span>
               </div>
               <div>
-                <span className="k">Confirmed at</span>
-                {formatDate(receipt.confirmedAt)}
+                <span className="k">{t("receipt.confirmedAt")}</span>
+                {formatDate(receipt.confirmedAt, locale)}
               </div>
               {receipt.investor && (
                 <div style={{ gridColumn: "1 / -1" }}>
-                  <span className="k">Investor wallet</span>
+                  <span className="k">{t("receipt.investorWallet")}</span>
                   <span className="mono" title={receipt.investor}>
                     {shortAddress(receipt.investor, 10)}
                   </span>
                 </div>
               )}
               <div style={{ gridColumn: "1 / -1" }}>
-                <span className="k">Transaction hash</span>
+                <span className="k">{t("receipt.txHash")}</span>
                 <div className="mono" style={{ wordBreak: "break-all", fontSize: "0.88rem" }}>
                   {receipt.hash}
                 </div>
               </div>
               <div style={{ gridColumn: "1 / -1" }}>
-                <span className="k">Block explorer</span>
+                <span className="k">{t("receipt.explorer")}</span>
                 <a
                   href={receipt.explorerUrl}
                   target="_blank"
@@ -160,30 +164,30 @@ export default function Receipt({ invoiceId, txHash }) {
           </div>
 
           <div className="receipt-section">
-            <h2>Invoice terms</h2>
+            <h2>{t("receipt.invoiceTerms")}</h2>
             <div className="kv" style={{ marginTop: 10 }}>
               <div>
-                <span className="k">Invoice ID</span>
+                <span className="k">{t("receipt.invoiceId")}</span>
                 <span className="mono">{receipt.invoiceId}</span>
               </div>
               <div>
-                <span className="k">Face value</span>
+                <span className="k">{t("receipt.faceValue")}</span>
                 {receipt.faceValue}
               </div>
               <div>
-                <span className="k">Investor yield</span>
+                <span className="k">{t("receipt.yield")}</span>
                 {receipt.yieldPercent}
               </div>
               <div>
-                <span className="k">Due date</span>
+                <span className="k">{t("receipt.dueDate")}</span>
                 {receipt.dueDateFormatted}
               </div>
             </div>
           </div>
 
           <footer className="receipt-footer muted">
-            <span>Reference: {receipt.filename}</span>
-            <span>Verified from local Stellar transaction record</span>
+            <span>{t("receipt.reference", { filename: receipt.filename })}</span>
+            <span>{t("receipt.verified")}</span>
           </footer>
         </article>
       </div>

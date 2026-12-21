@@ -3,6 +3,19 @@
 import { useEffect, useRef } from "react";
 import { formatStroops } from "@/lib/stellar/amount";
 import { shortAddress } from "@/lib/format";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
+
+function formatAmountForDisplay(amount, currency, locale) {
+  const raw = String(amount);
+  if (!currency || raw.includes(currency)) return raw;
+  const numeric = raw.trim();
+  if (!/^-?\d+(?:\.\d+)?$/.test(numeric)) return `${raw} ${currency}`;
+  const negative = numeric.startsWith("-");
+  const [whole, fraction] = (negative ? numeric.slice(1) : numeric).split(".");
+  const grouped = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(BigInt(whole));
+  const decimal = new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === "decimal")?.value || ".";
+  return `${negative ? "-" : ""}${grouped}${fraction ? `${decimal}${fraction}` : ""} ${currency}`;
+}
 
 /**
  * Dialog displaying simulation results (amount, escrow contract short id,
@@ -19,6 +32,8 @@ export default function TxReview({
   onCancel,
   busy = false,
 }) {
+  const t = useT();
+  const locale = useLocale();
   const cancelBtnRef = useRef(null);
 
   useEffect(() => {
@@ -37,14 +52,12 @@ export default function TxReview({
 
   if (!open) return null;
 
-  const displayAmount = currency && !String(amount).includes(currency)
-    ? `${amount} ${currency}`
-    : String(amount);
+  const displayAmount = formatAmountForDisplay(amount, currency, locale);
 
   const displayEscrow = shortAddress(escrow, 8);
   const displayFee = typeof fee === "string" && fee.includes("XLM")
     ? fee
-    : formatStroops(fee ?? "100", "XLM");
+    : formatStroops(fee ?? "100", "XLM", locale);
 
   return (
     <div
@@ -77,10 +90,10 @@ export default function TxReview({
         }}
       >
         <h3 id="tx-review-title" style={{ marginTop: 0, marginBottom: "8px" }}>
-          Review Transaction
+          {t("review.title")}
         </h3>
         <p className="muted" style={{ marginBottom: "20px", fontSize: "0.9rem" }}>
-          Review the transaction parameters before opening Freighter to sign.
+          {t("review.lead")}
         </p>
 
         <dl
@@ -93,22 +106,22 @@ export default function TxReview({
             fontSize: "0.95rem",
           }}
         >
-          <dt className="muted">Amount</dt>
+          <dt className="muted">{t("review.amount")}</dt>
           <dd style={{ margin: 0, fontWeight: 600, textAlign: "right" }} data-testid="review-amount">
             {displayAmount}
           </dd>
 
-          <dt className="muted">Destination Escrow</dt>
+          <dt className="muted">{t("review.escrow")}</dt>
           <dd style={{ margin: 0, fontFamily: "monospace", textAlign: "right" }} data-testid="review-escrow" title={escrow}>
             {displayEscrow}
           </dd>
 
-          <dt className="muted">Estimated Fee</dt>
+          <dt className="muted">{t("review.fee")}</dt>
           <dd style={{ margin: 0, fontWeight: 600, textAlign: "right" }} data-testid="review-fee">
             {displayFee}
           </dd>
 
-          <dt className="muted">Network</dt>
+          <dt className="muted">{t("review.network")}</dt>
           <dd style={{ margin: 0, textAlign: "right", textTransform: "capitalize" }} data-testid="review-network">
             {network}
           </dd>
@@ -122,7 +135,7 @@ export default function TxReview({
             onClick={onCancel}
             disabled={busy}
           >
-            Cancel
+            {t("review.cancel")}
           </button>
           <button
             type="button"
@@ -130,7 +143,7 @@ export default function TxReview({
             onClick={onConfirm}
             disabled={busy}
           >
-            {busy ? "Signing…" : "Confirm & Sign"}
+            {busy ? t("review.signing") : t("review.confirm")}
           </button>
         </div>
       </div>

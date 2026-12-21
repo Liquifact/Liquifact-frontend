@@ -3,29 +3,32 @@
 import { useState } from "react";
 import { useTxTracker } from "@/components/TxTrackerProvider";
 import { explorerTxUrl } from "@/lib/stellar";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { filterTxs, txsToCsv } from "@/lib/txHistory";
 
 const STATUS_TABS = [
-  { value: "", label: "All" },
-  { value: "PENDING", label: "Pending" },
-  { value: "SUCCESS", label: "Confirmed" },
-  { value: "FAILED", label: "Failed" },
-  { value: "UNKNOWN", label: "Unknown" },
+  { value: "", labelKey: "activity.tab.all" },
+  { value: "PENDING", labelKey: "activity.tab.pending" },
+  { value: "SUCCESS", labelKey: "activity.tab.confirmed" },
+  { value: "FAILED", labelKey: "activity.tab.failed" },
+  { value: "UNKNOWN", labelKey: "activity.tab.unknown" },
 ];
 
-const STATUS_LABELS = {
-  PENDING: "Pending",
-  SUCCESS: "Confirmed",
-  FAILED: "Failed",
-  UNKNOWN: "Unknown",
+const STATUS_KEYS = {
+  PENDING: "tx.status.pending",
+  SUCCESS: "tx.status.success",
+  FAILED: "tx.status.failed",
+  UNKNOWN: "tx.status.unknown",
 };
 
-function displayDate(timestamp) {
+function displayDate(timestamp, locale, t) {
   const date = new Date(timestamp);
-  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? t("activity.unknownDate") : date.toLocaleString(locale);
 }
 
 export default function ActivityHistory() {
+  const t = useT();
+  const locale = useLocale();
   const { transactions, track } = useTxTracker();
   const [status, setStatus] = useState("");
   const [invoiceId, setInvoiceId] = useState("");
@@ -51,7 +54,14 @@ export default function ActivityHistory() {
     if (!filteredTransactions.length) return;
     try {
       const date = new Date().toISOString().slice(0, 10);
-      const blob = new Blob([txsToCsv(filteredTransactions, { bom: true })], {
+      const headers = {
+        hash: t("activity.csv.hash"),
+        label: t("activity.csv.label"),
+        invoiceId: t("activity.csv.invoiceId"),
+        status: t("activity.csv.status"),
+        createdAt: t("activity.csv.createdAt"),
+      };
+      const blob = new Blob([txsToCsv(filteredTransactions, { bom: true, headers })], {
         type: "text/csv;charset=utf-8",
       });
       const url = URL.createObjectURL(blob);
@@ -66,9 +76,9 @@ export default function ActivityHistory() {
       } finally {
         URL.revokeObjectURL(url);
       }
-      setExportMessage(`Exported ${filteredTransactions.length} transaction${filteredTransactions.length === 1 ? "" : "s"}.`);
+      setExportMessage(t("activity.exported", { count: filteredTransactions.length }));
     } catch {
-      setExportMessage("Export failed. Please try again.");
+      setExportMessage(t("activity.exportFailed"));
     }
   }
 
@@ -77,16 +87,16 @@ export default function ActivityHistory() {
       <div className="container">
         <div className="activity-heading">
           <div>
-            <div className="eyebrow">Account activity</div>
-            <h1>Transaction history</h1>
+            <div className="eyebrow">{t("activity.eyebrow")}</div>
+            <h1>{t("activity.title")}</h1>
           </div>
           <button type="button" className="btn btn-primary" onClick={exportCsv} disabled={!filteredTransactions.length}>
-            Export CSV
+            {t("activity.export")}
           </button>
         </div>
 
         <div className="activity-filters">
-          <div className="activity-tabs" role="group" aria-label="Filter transactions by status">
+          <div className="activity-tabs" role="group" aria-label={t("activity.filterGroup")}>
             {STATUS_TABS.map((tab) => {
               const count = tab.value
                 ? transactions.filter((tx) => tx.status === tab.value).length
@@ -99,25 +109,25 @@ export default function ActivityHistory() {
                   aria-pressed={status === tab.value}
                   onClick={() => setStatus(tab.value)}
                 >
-                  {tab.label}<span className="activity-count">{count}</span>
+                  {t(tab.labelKey)}<span className="activity-count">{count}</span>
                 </button>
               );
             })}
           </div>
           <div className="activity-inputs">
             <label>
-              <span>Invoice ID</span>
-              <input value={invoiceId} onChange={(event) => setInvoiceId(event.target.value)} placeholder="Filter by invoice" />
+              <span>{t("activity.invoiceId")}</span>
+              <input value={invoiceId} onChange={(event) => setInvoiceId(event.target.value)} placeholder={t("activity.invoicePlaceholder")} />
             </label>
             <label>
-              <span>Search</span>
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Description or transaction hash" />
+              <span>{t("activity.search")}</span>
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("activity.searchPlaceholder")} />
             </label>
           </div>
         </div>
 
         <p className="activity-result-count" aria-live="polite">
-          Showing {filteredTransactions.length} of {transactions.length} transaction{transactions.length === 1 ? "" : "s"}
+          {t("activity.showing", { shown: filteredTransactions.length, count: transactions.length })}
         </p>
         {exportMessage && <p className="visually-hidden" role="status">{exportMessage}</p>}
 
@@ -126,11 +136,11 @@ export default function ActivityHistory() {
             <table className="activity-table">
               <thead>
                 <tr>
-                  <th scope="col">Transaction</th>
-                  <th scope="col">Invoice</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Created</th>
-                  <th scope="col"><span className="visually-hidden">Actions</span></th>
+                  <th scope="col">{t("activity.table.transaction")}</th>
+                  <th scope="col">{t("activity.table.invoice")}</th>
+                  <th scope="col">{t("activity.table.status")}</th>
+                  <th scope="col">{t("activity.table.created")}</th>
+                  <th scope="col"><span className="visually-hidden">{t("activity.table.actions")}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -143,10 +153,14 @@ export default function ActivityHistory() {
                       </a>
                     </td>
                     <td>{tx.invoiceId || <span className="muted">—</span>}</td>
-                    <td><span className={`activity-status activity-status-${tx.status.toLowerCase()}`}>{STATUS_LABELS[tx.status] || tx.status}</span></td>
-                    <td><time dateTime={new Date(tx.createdAt).toISOString()}>{displayDate(tx.createdAt)}</time></td>
+                    <td>
+                      <span className={`activity-status activity-status-${tx.status.toLowerCase()}`}>
+                        {STATUS_KEYS[tx.status] ? t(STATUS_KEYS[tx.status]) : tx.status}
+                      </span>
+                    </td>
+                    <td><time dateTime={new Date(tx.createdAt).toISOString()}>{displayDate(tx.createdAt, locale, t)}</time></td>
                     <td className="activity-actions">
-                      <a href={explorerTxUrl(tx.hash)} target="_blank" rel="noopener noreferrer">Explorer</a>
+                      <a href={explorerTxUrl(tx.hash)} target="_blank" rel="noopener noreferrer">{t("activity.explorer")}</a>
                       {tx.status === "PENDING" && (
                         <button
                           type="button"
@@ -154,7 +168,7 @@ export default function ActivityHistory() {
                           onClick={() => recheck(tx)}
                           disabled={rechecking.has(tx.hash)}
                         >
-                          {rechecking.has(tx.hash) ? "Checking…" : "Re-check"}
+                          {rechecking.has(tx.hash) ? t("activity.checking") : t("activity.recheck")}
                         </button>
                       )}
                     </td>
@@ -165,7 +179,7 @@ export default function ActivityHistory() {
           </div>
         ) : (
           <div className="activity-empty" role="status">
-            {transactions.length ? "No transactions match these filters." : "No transactions yet."}
+            {transactions.length ? t("activity.emptyFiltered") : t("activity.empty")}
           </div>
         )}
       </div>

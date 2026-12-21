@@ -80,6 +80,23 @@ test("buildReceipt uses custom network in explorerUrl", () => {
   assert.equal(receipt.explorerUrl, `https://stellar.expert/explorer/public/tx/${VALID_HASH}`);
 });
 
+test("buildReceipt formats amounts, yield and dates with the requested locale", () => {
+  const receipt = buildReceipt({
+    tx: SAMPLE_TX,
+    invoice: SAMPLE_INVOICE,
+    amountStroops: 250000000000n,
+    network: "testnet",
+    locale: "es",
+    now: new Date("2026-11-22T12:00:00.000Z"),
+  });
+
+  assert.ok(receipt);
+  assert.equal(receipt.amountFormatted, "25.000 USDC");
+  assert.equal(receipt.faceValue, "25.000 USDC");
+  assert.equal(receipt.yieldPercent.replace(/\u00a0/g, " "), "8,50 %");
+  assert.equal(receipt.dueDateFormatted, "31 dic 2026");
+});
+
 test("buildReceipt returns null for unknown or missing tx", () => {
   assert.equal(buildReceipt({ tx: null, invoice: SAMPLE_INVOICE }), null);
   assert.equal(buildReceipt({ tx: undefined, invoice: SAMPLE_INVOICE }), null);
