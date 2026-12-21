@@ -186,12 +186,20 @@ export function useNotifications() {
 }
 
 function eventTitle(event) {
-  if (event.type === "progress") return `${event.id} funding update`;
-  if (event.to === "removed") return `${event.id} removed from marketplace`;
-  return `${event.id} is now ${event.to}`;
+  // For backward compatibility with old event format using 'type'
+  const kind = event.kind || event.type;
+  
+  if (kind === "progress") return `${event.id} funding update`;
+  if (kind === "removed" || event.to === "removed") return `${event.id} removed from marketplace`;
+  return `${event.id} is now ${event.vars?.to || event.to}`;
 }
 
 function eventBody(event) {
-  if (event.to === "removed") return `${event.id} is no longer listed on the marketplace.`;
-  return `${event.id} status changed from ${event.from} to ${event.to}.`;
+  // For backward compatibility with old event format using 'type'
+  const kind = event.kind || event.type;
+  
+  if (kind === "removed" || event.to === "removed") return `${event.id} is no longer listed on the marketplace.`;
+  const from = event.vars?.from || event.from;
+  const to = event.vars?.to || event.to;
+  return `${event.id} status changed from ${from} to ${to}.`;
 }

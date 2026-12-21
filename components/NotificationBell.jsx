@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useNotifications } from "./NotificationsProvider";
 import { relativeTime } from "@/lib/notifications/diff";
+import { useT, useLocale } from "@/lib/i18n/I18nProvider";
 
 /**
  * Header bell button with a notification popover.
@@ -17,6 +18,8 @@ import { relativeTime } from "@/lib/notifications/diff";
 export default function NotificationBell() {
   const { unreadCount, events, markAllRead, permission, requestPermission, supported, browserEnabled, setBrowserEnabled } = useNotifications();
   const enabled = browserEnabled ?? permission === "granted";
+  const t = useT();
+  const locale = useLocale();
 
   const bellRef = useRef(null);
   const panelRef = useRef(null);
@@ -69,7 +72,7 @@ export default function NotificationBell() {
       <button
         ref={bellRef}
         className="bell-btn"
-        aria-label={`Notifications, ${unreadCount} unread`}
+        aria-label={t("notifications.label", { count: unreadCount })}
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls="notifications-popover"
@@ -102,7 +105,7 @@ export default function NotificationBell() {
         >
           <div className="notifications-header">
             <h3 id="notifications-heading" className="popover-heading">
-              Notifications
+              {t("notifications.heading")}
             </h3>
             <div className="popover-actions">
               {unreadCount > 0 && (
@@ -114,10 +117,10 @@ export default function NotificationBell() {
                     close();
                   }}
                 >
-                  Mark all read
+                  {t("notifications.markAllRead")}
                 </button>
               )}
-              <button className="close-popover" onClick={close} aria-label="Close notifications">
+              <button className="close-popover" onClick={close} aria-label={t("notifications.close")}>
                 ✕
               </button>
             </div>
@@ -126,9 +129,9 @@ export default function NotificationBell() {
           <div className="notifications-list">
             {events.length === 0 ? (
               <div className="empty-state">
-                <p className="empty-title">No notifications yet</p>
+                <p className="empty-title">{t("notifications.empty.title")}</p>
                 <p className="empty-hint">
-                  Follow an invoice from its detail page to track funding and status changes.
+                  {t("notifications.empty.hint")}
                 </p>
               </div>
             ) : (
@@ -140,9 +143,9 @@ export default function NotificationBell() {
                     className="event-link"
                   >
                     <div className="event-body">
-                      <div className="event-title">{eventTitle(event)}</div>
+                      <div className="event-title">{eventTitle(t, event)}</div>
                       <div className="event-meta">
-                        {eventMeta(event)} &middot; {relativeTime(event.at)}
+                        {eventMeta(t, event)} &middot; {relativeTime(event.at, locale)}
                       </div>
                     </div>
                   </Link>
@@ -154,7 +157,7 @@ export default function NotificationBell() {
           {supported && (
             <div className="notifications-footer">
               <span id="bn-label" className="toggle-label">
-                Browser notifications
+                {t("notifications.browserToggleLabel")}
               </span>
               <button
                 id="bn-toggle"
@@ -170,7 +173,7 @@ export default function NotificationBell() {
                   }
                 }}
               >
-                {enabled ? "On" : permission === "denied" ? "Blocked" : "Enable"}
+                {enabled ? t("notifications.browserToggle.on") : permission === "denied" ? t("notifications.browserToggle.blocked") : t("notifications.browserToggle.enable")}
               </button>
             </div>
           )}
@@ -180,11 +183,30 @@ export default function NotificationBell() {
   );
 }
 
-function eventTitle(event) {
-  if (event.to === "removed") return `${event.id} removed`;
-  return `${event.id} is now ${event.to}`;
+function eventTitle(t, event) {
+  // For backward compatibility, check if the event has the new structure (kind) or old structure (type)
+  const kind = event.kind || event.type;
+  
+  if (kind === "progress") {
+    return t("notifications.events.progress", { id: event.id });
+  } else if (kind === "removed") {
+    return t("notifications.events.removed", { id: event.id });
+  } else if (kind === "settled") {
+    return t("notifications.events.settled", { id: event.id, from: event.vars?.from || event.from });
+  } else if (kind === "funded") {
+    return t("notifications.events.funded", { id: event.id, from: event.vars?.from || event.from });
+  } else if (kind === "cancelled") {
+    return t("notifications.events.cancelled", { id: event.id });
+  }
+  return event.message || `${event.id}`;
 }
 
-function eventMeta(event) {
-  return event.type === "progress" ? "Funding update" : `Status: ${event.from} &rarr; ${event.to}`;
+function eventMeta(t, event) {
+  const kind = event.kind || event.type;
+  if (kind === "progress") {
+    return t("notifications.eventMeta.progress");
+  }
+  const from = event.vars?.from || event.from || "unknown";
+  const to = event.vars?.to || event.to || "unknown";
+  return t("notifications.eventMeta.status", { from, to });
 }
