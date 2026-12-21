@@ -7,8 +7,9 @@ const { refreshMock } = vi.hoisted(() => ({ refreshMock: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: refreshMock }),
 }));
+let mockLocale = "en";
 vi.mock("@/lib/i18n/server", () => ({
-  getLocale: async () => "en",
+  getLocale: async () => mockLocale,
 }));
 
 import SiteFooter from "../components/SiteFooter.jsx";
@@ -16,16 +17,18 @@ import { I18nProvider } from "../lib/i18n/I18nProvider.jsx";
 import { getDictionary, LOCALE_COOKIE } from "../lib/i18n/index.js";
 import { API_DOCS_URL, API_URL, EXPLORER_URL, REPOS } from "../lib/config.js";
 
-async function renderFooter() {
+async function renderFooter(locale = "en") {
+  mockLocale = locale;
   const footer = await SiteFooter();
   return render(
-    <I18nProvider locale="en" dict={getDictionary("en")}>
+    <I18nProvider locale={locale} dict={getDictionary(locale)}>
       {footer}
     </I18nProvider>,
   );
 }
 
 beforeEach(() => {
+  mockLocale = "en";
   document.cookie = `${LOCALE_COOKIE}=; path=/; max-age=0`;
   refreshMock.mockClear();
 });
@@ -48,6 +51,15 @@ describe("SiteFooter", () => {
       expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
       expect(screen.getByRole("link", { name: label })).toHaveAttribute("rel", "noopener noreferrer");
     }
+  });
+
+  it("links to /activity in English and Spanish", async () => {
+    await renderFooter("en");
+    expect(screen.getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/activity");
+
+    cleanup();
+    await renderFooter("es");
+    expect(screen.getByRole("link", { name: "Actividad" })).toHaveAttribute("href", "/activity");
   });
 
   it("sets the Spanish locale cookie, announces the change, and refreshes the router", async () => {
