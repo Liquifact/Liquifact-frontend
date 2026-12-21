@@ -4,9 +4,11 @@ import { useEffect, useRef } from "react";
 import { createInvoice } from "@/lib/api";
 import { createOutbox } from "@/lib/outbox";
 import { useOptionalToast } from "@/components/toast/ToastProvider";
+import { useT } from "@/lib/i18n/I18nProvider";
 
 export default function OutboxSync() {
   const toast = useOptionalToast();
+  const t = useT();
   const flushingRef = useRef(false);
 
   useEffect(() => {
@@ -24,17 +26,17 @@ export default function OutboxSync() {
           const id = result?.data?.id;
           toast?.push({
             kind: "success",
-            title: "Queued invoice submitted",
-            description: id ? `Invoice ${id} was delivered.` : "Your offline invoice was delivered.",
+            title: t("outbox.deliveredTitle"),
+            description: id ? t("outbox.deliveredDescription", { id }) : t("outbox.deliveredDescriptionGeneric"),
           });
         }
-        for (const { error } of dropped) {
+        dropped.forEach(() => {
           toast?.push({
             kind: "error",
-            title: "Queued invoice dropped",
-            description: error?.message || "The server rejected the queued invoice.",
+            title: t("outbox.droppedTitle"),
+            description: t("outbox.droppedDescription"),
           });
-        }
+        });
       } finally {
         flushingRef.current = false;
       }
@@ -52,7 +54,7 @@ export default function OutboxSync() {
     return () => {
       window.removeEventListener("online", onOnline);
     };
-  }, [toast]);
+  }, [t, toast]);
 
   return null;
 }
