@@ -8,8 +8,10 @@ import { formatDate, shortAddress } from "@/lib/format";
 import { buildReceipt } from "@/lib/receipt";
 import { getWalletAddress } from "@/lib/stellar/freighter";
 import { getDefaultStore } from "@/lib/stellar/txStore";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 
 export default function Receipt({ invoiceId, txHash }) {
+  const locale = useLocale();
   const [state, setState] = useState({ loading: true, receipt: null });
 
   useEffect(() => {
@@ -40,6 +42,7 @@ export default function Receipt({ invoiceId, txHash }) {
         invoice: invRes?.data || null,
         investor: wallet,
         network: NETWORK,
+        locale,
       });
 
       setState({ loading: false, receipt });
@@ -49,7 +52,7 @@ export default function Receipt({ invoiceId, txHash }) {
     return () => {
       alive = false;
     };
-  }, [invoiceId, txHash]);
+  }, [invoiceId, txHash, locale]);
 
   if (state.loading) {
     return (
@@ -106,7 +109,7 @@ export default function Receipt({ invoiceId, txHash }) {
             <div style={{ textAlign: "right" }}>
               <span className="badge">{receipt.network}</span>
               <div className="muted" style={{ fontSize: "0.85rem", marginTop: 6 }}>
-                Issued {formatDate(receipt.issuedAt)}
+                Issued {formatDate(receipt.issuedAt, locale)}
               </div>
             </div>
           </header>
@@ -128,7 +131,7 @@ export default function Receipt({ invoiceId, txHash }) {
               </div>
               <div>
                 <span className="k">Confirmed at</span>
-                {formatDate(receipt.confirmedAt)}
+                {formatDate(receipt.confirmedAt, locale)}
               </div>
               {receipt.investor && (
                 <div style={{ gridColumn: "1 / -1" }}>

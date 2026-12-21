@@ -18,12 +18,7 @@ import { useEffect, useId, useState } from "react";
 import { bpsToPercent } from "@/lib/format";
 import * as money from "@/lib/money";
 import { annualizedRate, daysToDue, expectedPayout } from "@/lib/yield";
-
-const percentFormatter = new Intl.NumberFormat("en-US", {
-  style: "percent",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
+import { useLocale } from "@/lib/i18n/I18nProvider";
 
 function project({ value, currency, yieldBps, days }) {
   const trimmed = value.trim();
@@ -43,6 +38,12 @@ function project({ value, currency, yieldBps, days }) {
 }
 
 export default function YieldCalculator({ amount = "", yieldBps, dueDate, currency = "USDC", nowMs }) {
+  const locale = useLocale();
+  const percentFormatter = new Intl.NumberFormat(locale, {
+    style: "percent",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
   const [value, setValue] = useState(amount ?? "");
   const titleId = useId();
   const inputId = useId();
@@ -78,7 +79,7 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
             aria-describedby={hintId}
           />
           <span className="hint" id={hintId}>
-            Yield {bpsToPercent(yieldBps)} at maturity.
+            Yield {bpsToPercent(yieldBps, locale)} at maturity.
           </span>
         </div>
       </div>
@@ -94,11 +95,11 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
             <div className="kv">
               <div>
                 <span className="k">Projected payout</span>
-                {money.format(result.payout, currency, { maxFractionDigits: 7 })}
+                {money.format(result.payout, currency, { maxFractionDigits: 7, locale })}
               </div>
               <div>
                 <span className="k">Profit</span>
-                {money.format(result.profit, currency, { maxFractionDigits: 7 })}
+                {money.format(result.profit, currency, { maxFractionDigits: 7, locale })}
               </div>
               <div>
                 <span className="k">Days to due</span>

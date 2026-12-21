@@ -100,6 +100,23 @@ test("buildReceipt returns null for unconfirmed or malformed tx", () => {
   assert.equal(buildReceipt({ tx: SAMPLE_TX, invoice: null }), null);
 });
 
+test("buildReceipt formats amounts and dates with the requested locale", () => {
+  const receipt = buildReceipt({
+    tx: SAMPLE_TX,
+    invoice: SAMPLE_INVOICE,
+    amountStroops: 2500000000n,
+    network: "testnet",
+    locale: "pt",
+    now: new Date("2026-11-22T12:00:00.000Z"),
+  });
+
+  assert.ok(receipt);
+  assert.equal(receipt.faceValue, "25.000 USDC");
+  assert.equal(receipt.yieldPercent, "8,50%");
+  assert.equal(receipt.dueDateFormatted, "31 de dez. de 2026");
+  assert.equal(receipt.amountFormatted, "250 USDC");
+});
+
 test("receiptFilename produces a safe deterministic filename", () => {
   assert.equal(
     receiptFilename({ invoiceId: "INV_0001", hash: VALID_HASH }),

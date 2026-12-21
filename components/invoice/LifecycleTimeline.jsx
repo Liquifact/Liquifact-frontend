@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState } from "react";
 import { buildTimeline, formatRelative } from "@/lib/timeline";
 import { formatDate } from "@/lib/format";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 
 /** ─── Style helpers (classes live in app/globals.css) ─────────────────────── */
 
@@ -24,9 +25,9 @@ const STATES = new Set(["done", "current", "upcoming", "missed", "terminal"]);
 const tone = (state) => (STATES.has(state) ? state : "upcoming");
 
 /** Absolute UTC date for a step, "—" when unknown. */
-function formatStepDate(value) {
+function formatStepDate(value, locale) {
   const d = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(d.getTime()) ? "—" : formatDate(d.toISOString());
+  return Number.isNaN(d.getTime()) ? "—" : formatDate(d.toISOString(), locale);
 }
 
 /** ─── Helper components ──────────────────────────────────────────────────── */
@@ -102,6 +103,7 @@ function StepIcon({ state, index }) {
  * @param {number}  [props._nowMs]  - Override "now" for deterministic tests
  */
 export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
+  const locale = useLocale();
   // Hydration guard: render static UTC dates on first pass, then hydrate with
   // relative text on the client after mount.
   const [hydrated, setHydrated] = useState(false);
@@ -185,13 +187,13 @@ export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
 
           // Format the date for this step
           const dateStr = step.at
-            ? formatStepDate(step.at)
+            ? formatStepDate(step.at, locale)
             : null;
 
           // Relative countdown — only rendered client-side after hydration
           const relStr =
             hydrated && step.at
-              ? formatRelative(step.at.getTime(), liveNowMs)
+              ? formatRelative(step.at.getTime(), liveNowMs, locale)
               : null;
 
           // Connector colour is derived from the next step's state (or current step)

@@ -134,6 +134,23 @@ describe("i18n components", () => {
     expect(screen.getByText("Idioma cambiado a Español")).toBeInTheDocument();
   });
 
+  it("switching locale renders Brazilian Portuguese copy, formatting and announcement", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.selectOptions(screen.getByLabelText("Language"), "pt");
+
+    expect(document.cookie).toContain(`${LOCALE_COOKIE}=pt`);
+    const nav = screen.getByRole("navigation", { name: "Principal" });
+    expect(within(nav).getByRole("link", { name: "Mercado" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Enviar fatura" })).toBeInTheDocument();
+    expect(screen.getByText("Valor nominal")).toBeInTheDocument();
+    expect(screen.getByText("Devedor: Globex")).toBeInTheDocument();
+    expect(screen.getByText(/25\.000 USDC/)).toBeInTheDocument();
+    expect(screen.getByText(/30 de dez\. de 2026/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Idioma")).toHaveValue("pt");
+    expect(screen.getByText("Idioma alterado para Português")).toBeInTheDocument();
+  });
+
   it("locale select is keyboard operable and labelled", async () => {
     const user = userEvent.setup();
     render(<Harness />);

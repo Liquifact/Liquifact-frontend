@@ -4,11 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { getHealth, listInvoices } from "@/lib/api";
 import { computeStats, primaryCurrency } from "@/lib/stats";
 import { bpsToPercent, formatAmount } from "@/lib/format";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 
 const YIELD_TIP =
   "Yield weighted by each invoice's face value within its currency: a 42,000 USDC invoice at 7.2% moves this number more than a 100 XLM invoice at 8%. Currencies are never averaged together.";
 
 export default function LiveStats() {
+  const locale = useLocale();
   const [stats, setStats] = useState(null);
   const [offline, setOffline] = useState(null); // null until first fetch settles
   const [health, setHealth] = useState(null); // null = checking, true/false after
@@ -94,20 +96,20 @@ export default function LiveStats() {
             {codes.length === 0
               ? "—"
               : codes.map((code) => (
-                  <div key={code}>{formatAmount(stats.byCurrency[code].faceValue, code)}</div>
+                  <div key={code}>{formatAmount(stats.byCurrency[code].faceValue, code, locale)}</div>
                 ))}
           </div>
           <div className="stat-label">Face value</div>
           {codes.length > 0 && (
             <p className="muted" style={{ margin: "6px 0 0", fontSize: "0.8rem" }}>
               Funded:{" "}
-              {codes.map((code) => formatAmount(stats.byCurrency[code].funded, code)).join(" · ")}
+              {codes.map((code) => formatAmount(stats.byCurrency[code].funded, code, locale)).join(" · ")}
             </p>
           )}
         </div>
         <div className="card">
           <div className="stat">
-            {primary ? bpsToPercent(stats.byCurrency[primary].weightedYieldBps) : "—"}
+            {primary ? bpsToPercent(stats.byCurrency[primary].weightedYieldBps, locale) : "—"}
           </div>
           <div className="stat-label">
             Weighted avg yield{primary ? ` (${primary})` : ""}

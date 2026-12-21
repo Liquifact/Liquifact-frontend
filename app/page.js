@@ -30,7 +30,8 @@ export async function generateMetadata() {
 }
 
 export default async function Home() {
-  const dict = getDictionary(await getLocale());
+  const locale = await getLocale();
+  const dict = getDictionary(locale);
   return (
     <>
       <section className="hero">
@@ -50,7 +51,7 @@ export default async function Home() {
             </div>
           </div>
           <Suspense fallback={<FeaturedInvoiceSkeleton />}>
-            <FeaturedInvoice />
+            <FeaturedInvoice locale={locale} />
           </Suspense>
         </div>
       </section>
