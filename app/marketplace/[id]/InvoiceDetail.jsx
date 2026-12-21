@@ -646,7 +646,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
             <FundersTable currency={inv.currency} />
           </>
         )}
-        {inv.onChain && <div style={{ marginTop: 20 }}><ActivityFeed invoiceId={inv.id} /></div>}
+        {inv.onChain && <div style={{ marginTop: 20 }}><ActivityFeed invoiceId={inv.id} contractId={contractId} /></div>}
       </div>
     </section>
   );
