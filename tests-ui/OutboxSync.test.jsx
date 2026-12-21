@@ -9,7 +9,6 @@ import es from "@/lib/i18n/dictionaries/es.js";
 
 vi.mock("@/lib/api", () => ({ createInvoice: vi.fn() }));
 
-const OUTBOX_KEY = "liquifact-outbox";
 const originalOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
 
 function renderSync() {
