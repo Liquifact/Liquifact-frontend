@@ -102,6 +102,9 @@ function offChainRemaining(inv) {
 // ExitPanel uses @stellar/stellar-sdk and the Freighter browser API — SSR-unsafe.
 // Lazy-load so the Soroban SDK never runs on the server.
 const ExitPanel = dynamic(() => import("@/components/invest/ExitPanel"), { ssr: false });
+// PositionCard reads the Soroban contract via lib/escrow/position.js — SSR-unsafe,
+// so it is lazy-loaded like ExitPanel.
+const PositionCard = dynamic(() => import("@/components/invest/PositionCard"), { ssr: false });
 
 // Codes that disable the Fund button outright (amount edits cannot fix them).
 const BLOCKING_CODES = new Set([CODES.PAUSED, CODES.LEGAL_HOLD, CODES.DEADLINE_PASSED, CODES.NOT_OPEN]);
@@ -135,6 +138,8 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const [rules, setRules] = useState({ loading: false, data: null, error: null });
   const { follow, unfollow, isFollowing } = useNotifications();
   const [walletAddress, setWalletAddress] = useState(null);
+  const [positionNonce, setPositionNonce] = useState(0);
+  const refreshPosition = useCallback(() => setPositionNonce((n) => n + 1), []);
   const [balanceValidation, setBalanceValidation] = useState({ ok: true, message: null });
   const tokenCheck = useFundingTokenCheck(state.data, { enabled: Boolean(state.data?.onChain) });
   const apiLock = useRef(false);
@@ -250,6 +255,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
       }
       setAmount("");
       follow(id); // auto-follow so future status changes surface in the bell
+      refreshPosition();
     }
   }
 
@@ -288,6 +294,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
         }
         setAmount("");
         follow(id); // auto-follow so future status changes surface in the bell
+        refreshPosition();
       }
       return;
     }
@@ -348,6 +355,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   // Refresh invoice data after a successful exit action
   function onContribRefresh() {
     getInvoice(id).then((r) => setState({ loading: false, ...r }));
+    refreshPosition();
   }
 
   if (state.loading) {
@@ -587,6 +595,16 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 onConfirm={handleConfirmReview}
                 onCancel={chain.cancel}
                 busy={chain.busy}
+              />
+            )}
+
+            {/* ── Investor position card (on-chain invoices, connected wallet only) ── */}
+            {inv.onChain && investorAddress && contractId && (
+              <PositionCard
+                contractId={contractId}
+                investor={investorAddress}
+                currency={inv.currency || "USDC"}
+                refreshKey={positionNonce}
               />
             )}
 

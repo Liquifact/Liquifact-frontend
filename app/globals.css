@@ -556,6 +556,19 @@ pre { background: var(--code-bg); color: var(--code-fg); padding: 16px; border-r
 .funding-card .funding-status:not(:empty) { margin-top: 14px; }
 .funding-card .tx-hash { display: block; overflow-wrap: anywhere; }
 .funding-card .field input { min-width: 0; }
+/* ── PositionCard ───────────────────────────────────────────────────────── */
+.position-card {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 20px;
+}
+.position-card-heading {
+  font-size: 1rem;
+  margin: 0 0 10px;
+  color: var(--fg);
+}
+.position-card-grid { margin-top: 0; }
+
 /* ── ExitPanel ──────────────────────────────────────────────────────────── */
 .exit-panel {
   border-top: 1px solid var(--border);
