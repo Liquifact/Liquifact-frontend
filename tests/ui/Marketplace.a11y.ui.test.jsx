@@ -6,7 +6,7 @@
  *   2. filtered-empty — active filter returns zero results
  *   3. offline   — API unreachable, demo data shown with offline notice
  *
- * Mocks: listInvoices, next/navigation, next/link, I18nProvider sub-components.
+ * Mocks: queryInvoices, next/navigation, next/link, I18nProvider sub-components.
  * No network traffic is made.
  */
 
@@ -140,10 +140,10 @@ const MOCK_INVOICES = [
   },
 ];
 
-const listInvoicesMock = vi.fn();
+const queryInvoicesMock = vi.fn();
 
 vi.mock("@/lib/api", () => ({
-  listInvoices: (...args) => listInvoicesMock(...args),
+  queryInvoices: (...args) => queryInvoicesMock(...args),
 }));
 
 // Import after all vi.mock declarations.
@@ -173,8 +173,8 @@ function renderMarketplace(initialQs = "") {
 beforeEach(() => {
   _qs = "";
   window.localStorage.clear();
-  listInvoicesMock.mockReset();
-  listInvoicesMock.mockResolvedValue({ data: MOCK_INVOICES, offline: false });
+  queryInvoicesMock.mockReset();
+  queryInvoicesMock.mockResolvedValue({ data: MOCK_INVOICES, nextCursor: null, offline: false });
 });
 
 // ---------------------------------------------------------------------------
@@ -207,8 +207,9 @@ describe("Marketplace a11y", () => {
   });
 
   it("has no axe violations in the offline state", async () => {
-    listInvoicesMock.mockResolvedValueOnce({
+    queryInvoicesMock.mockResolvedValueOnce({
       data: MOCK_INVOICES,
+      nextCursor: null,
       offline: true,
       stale: false,
       cachedAt: null,
