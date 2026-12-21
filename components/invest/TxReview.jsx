@@ -7,6 +7,16 @@ import { shortAddress } from "@/lib/format";
 /**
  * Dialog displaying simulation results (amount, escrow contract short id,
  * estimated fee in XLM, and network) before the user opens the wallet to sign.
+ * @param {object} props
+ * @param {boolean} [props.open]
+ * @param {string | number} props.amount
+ * @param {string} [props.currency]
+ * @param {string} props.escrow
+ * @param {string | number | bigint} [props.fee]
+ * @param {string} [props.network]
+ * @param {() => void} [props.onConfirm]
+ * @param {() => void} [props.onCancel]
+ * @param {boolean} [props.busy]
  */
 export default function TxReview({
   open = true,

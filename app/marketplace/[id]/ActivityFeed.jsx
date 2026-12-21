@@ -73,6 +73,7 @@ export default function ActivityFeed({ invoiceId }) {
     setStatus("loading");
 
     const poller = createActivityPoller({
+      // @ts-expect-error createActivityPoller accepts fetchPage in its options at runtime
       fetchPage,
       intervalMs: POLL_INTERVAL_MS,
       onEvents: (fresh) => {
@@ -109,6 +110,7 @@ export default function ActivityFeed({ invoiceId }) {
     setBusyOlder(true);
     try {
       const endpoints = getRpcEndpoints();
+      // @ts-expect-error startLedger is optional when cursor is provided
       const page = await withFailover("rpc", (rpcUrl) => fetchEscrowActivity({
         rpcUrl,
         contractId: CONTRACT_ID,

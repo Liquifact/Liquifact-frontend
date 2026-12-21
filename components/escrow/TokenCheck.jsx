@@ -37,6 +37,11 @@ export function useFundingTokenCheck(invoice, { enabled = true, resolve = resolv
   return enabled ? state : { loading: false, ok: true, reason: "off-chain", identified: null, tokenId: null, error: false };
 }
 
+/**
+ * @param {object} props
+ * @param {string | null} [props.tokenId]
+ * @param {any} [props.children]
+ */
 function TokenLink({ tokenId, children }) {
   if (!tokenId) return children;
   return (
@@ -46,6 +51,11 @@ function TokenLink({ tokenId, children }) {
   );
 }
 
+/**
+ * @param {object} props
+ * @param {import("@/lib/types").Invoice | null} [props.invoice]
+ * @param {object | null} [props.check]
+ */
 export default function TokenCheck({ invoice, check }) {
   const t = useT();
   const state = check;

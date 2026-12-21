@@ -221,6 +221,7 @@ export default function MarketplaceClient() {
     urlState.minYieldBps !== DEFAULTS.minYieldBps ||
     urlState.q !== DEFAULTS.q ||
     urlState.sort !== DEFAULTS.sort ||
+    // @ts-expect-error urlState includes due from marketplaceQuery at runtime
     urlState.due !== DEFAULTS.due;
 
   // CSV export (#1387): every invoice matching the current filters, across pages.
@@ -418,6 +419,7 @@ export default function MarketplaceClient() {
             <select
               id="mq-due"
               className="mq-select"
+              // @ts-expect-error urlState includes due from marketplaceQuery at runtime
               value={urlState.due}
               onChange={(e) => pushFilter({ due: e.target.value })}
               aria-label={t("marketplace.dueWindow.label")}

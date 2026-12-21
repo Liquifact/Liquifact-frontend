@@ -42,7 +42,15 @@ function project({ value, currency, yieldBps, days }) {
   return { kind: "ok", payout, profit, days, apr: annualizedRate({ yieldBps, days }) };
 }
 
-export default function YieldCalculator({ amount = "", yieldBps, dueDate, currency = "USDC", nowMs }) {
+/**
+ * @param {object} props
+ * @param {string} [props.amount] - current fund-form amount ("" when empty)
+ * @param {number} props.yieldBps - invoice yield in basis points
+ * @param {string} props.dueDate - invoice due date (ISO date)
+ * @param {import("@/lib/types").Currency} [props.currency] - invoice currency (defaults to USDC)
+ * @param {number} [props.nowMs] - optional clock override for tests
+ */
+export default function YieldCalculator({ amount = "", yieldBps, dueDate, currency = "USDC", nowMs = undefined }) {
   const [value, setValue] = useState(amount ?? "");
   const titleId = useId();
   const inputId = useId();
