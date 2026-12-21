@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CONTRACT_ID, NETWORK } from "@/lib/config";
+import { NETWORK } from "@/lib/config";
 import { getRpcEndpoints, withFailover } from "@/lib/stellar/rpc";
 import { useLocale } from "@/lib/i18n/I18nProvider";
 import {
@@ -31,7 +31,7 @@ function appendUnique(existing, incoming) {
   return [...existing, ...incoming.filter((event) => !event.id || !ids.has(event.id))];
 }
 
-export default function ActivityFeed({ invoiceId }) {
+export default function ActivityFeed({ invoiceId, contractId }) {
   const locale = useLocale();
   const [events, setEvents] = useState([]);
   const [cursor, setCursor] = useState(null);
@@ -45,13 +45,14 @@ export default function ActivityFeed({ invoiceId }) {
   const loadedRef = useRef(false);
 
   const fetchPage = useCallback(async ({ cursor: pageCursor }) => {
+    if (!contractId) throw new Error("No escrow contract registered for this invoice.");
     const endpoints = getRpcEndpoints();
     const startLedger = pageCursor
       ? undefined
       : Math.max(1, (await withFailover("rpc", (rpcUrl) => latestLedger(rpcUrl), { endpoints })) - INITIAL_LEDGER_WINDOW);
     const page = await withFailover("rpc", (rpcUrl) => fetchEscrowActivity({
       rpcUrl,
-      contractId: CONTRACT_ID,
+      contractId,
       cursor: pageCursor,
       startLedger,
     }), { endpoints });
@@ -60,16 +61,21 @@ export default function ActivityFeed({ invoiceId }) {
       events: page.events.filter((event) => eventMatchesInvoice(event, invoiceId)),
       cursor: page.cursor,
     };
-  }, [invoiceId]);
+  }, [invoiceId, contractId]);
 
   useEffect(() => {
     loadedRef.current = false;
     cursorRef.current = null;
     setEvents([]);
     setCursor(null);
-    setError(null);
     setLastUpdated(null);
     setAnnouncement("");
+    if (!contractId) {
+      setError("No escrow contract registered for this invoice.");
+      setStatus("error");
+      return undefined;
+    }
+    setError(null);
     setStatus("loading");
 
     const poller = createActivityPoller({
@@ -102,16 +108,16 @@ export default function ActivityFeed({ invoiceId }) {
       poller.stop();
       pollerRef.current = null;
     };
-  }, [fetchPage]);
+  }, [fetchPage, contractId]);
 
   async function loadOlder() {
-    if (busyOlder || !cursorRef.current) return;
+    if (busyOlder || !cursorRef.current || !contractId) return;
     setBusyOlder(true);
     try {
       const endpoints = getRpcEndpoints();
       const page = await withFailover("rpc", (rpcUrl) => fetchEscrowActivity({
         rpcUrl,
-        contractId: CONTRACT_ID,
+        contractId,
         cursor: cursorRef.current,
       }), { endpoints });
       const matching = page.events.filter((event) => eventMatchesInvoice(event, invoiceId));

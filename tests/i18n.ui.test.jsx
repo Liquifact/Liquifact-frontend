@@ -151,7 +151,7 @@ describe("i18n components", () => {
 
 const XLM = 10_000_000n;
 const onChainInvoice = {
-  id: "INV-ES-1",
+  id: "INV_0001",
   sme: "Acme SA",
   debtor: "Globex",
   status: "open",
@@ -185,7 +185,7 @@ function renderEs(ui) {
 describe("i18n funding flow (es)", () => {
   it("renders the invoice detail funding labels in Spanish", async () => {
     apiMock.getInvoice.mockResolvedValue({ data: onChainInvoice, offline: false });
-    renderEs(<InvoiceDetail id="INV-ES-1" loadConstraintsFn={vi.fn().mockResolvedValue(openRules)} />);
+    renderEs(<InvoiceDetail id="INV_0001" loadConstraintsFn={vi.fn().mockResolvedValue(openRules)} />);
 
     expect(await screen.findByRole("heading", { name: "Financiar esta factura" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Condiciones" })).toBeInTheDocument();
@@ -206,14 +206,14 @@ describe("i18n funding flow (es)", () => {
 
   it("localizes the closed-invoice notice", async () => {
     apiMock.getInvoice.mockResolvedValue({ data: { ...onChainInvoice, status: "cancelled" }, offline: false });
-    renderEs(<InvoiceDetail id="INV-ES-1" loadConstraintsFn={vi.fn().mockResolvedValue(openRules)} />);
+    renderEs(<InvoiceDetail id="INV_0001" loadConstraintsFn={vi.fn().mockResolvedValue(openRules)} />);
     const notice = await screen.findByText(/consulta tus opciones de salida/);
     expect(notice).toHaveTextContent("Esta factura está cancelada: consulta tus opciones de salida a continuación.");
   });
 
   it("localizes escrow constraint blockers on the fund button", async () => {
     apiMock.getInvoice.mockResolvedValue({ data: onChainInvoice, offline: false });
-    renderEs(<InvoiceDetail id="INV-ES-1" loadConstraintsFn={vi.fn().mockResolvedValue({ ...openRules, paused: true })} />);
+    renderEs(<InvoiceDetail id="INV_0001" loadConstraintsFn={vi.fn().mockResolvedValue({ ...openRules, paused: true })} />);
     const btn = await screen.findByRole("button", { name: "La financiación está pausada en este depósito en garantía." });
     expect(btn).toBeDisabled();
   });
