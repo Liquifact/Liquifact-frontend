@@ -1,6 +1,7 @@
 import "./globals.css";
 import { NotificationsProvider } from "@/components/NotificationsProvider";
 import SiteHeader from "@/components/SiteHeader";
+import CommandPalette from "@/components/CommandPalette";
 import ServiceWorkerRegistrar from "@/components/pwa/ServiceWorkerRegistrar";
 import SiteFooter from "@/components/SiteFooter";
 import SkipLink from "@/components/SkipLink";
@@ -58,6 +59,7 @@ export default async function RootLayout({ children }) {
               <WalletProvider>
                 <NotificationsProvider>
                   <SiteHeader />
+                  <CommandPalette />
                   <main id="main" tabIndex={-1}>{children}</main>
                   <SiteFooter />
                 </NotificationsProvider>
