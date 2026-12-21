@@ -2,13 +2,13 @@
 
 Entry point for all contributor and developer documentation under `docs/`.
 
-> **Status Note:** Documents marked **`[planned/outdated]`** reference routes (such as `/invest`, `/invoices`, or `/settings`) or components (such as `NavMenu`, `WalletProvider`, `WalletStatus`, `InvoiceFilters`, or `SettingsView`) that do not exist in `app/` or `components/`. Current production routes live under `/`, `/marketplace`, `/marketplace/[id]`, `/submit`, `/get-started`, `/docs`, and `/offline`.
+> **Status Note:** Documents marked **`[planned/outdated]`** reference routes (such as `/invest` or `/invoices`) or components (such as `NavMenu`, `WalletStatus`, or `InvoiceFilters`) that do not exist in `app/` or `components/`. Current production routes live under `/`, `/marketplace`, `/marketplace/[id]`, `/submit`, `/portfolio`, `/watchlist`, `/activity`, `/settings`, `/get-started`, `/docs`, and `/offline`.
 
 ---
 
 ## Architecture
 
-- [`architecture.md`](architecture.md) — **`[planned/outdated]`** App Router structure, route-to-component map, mock vs. live data boundaries, and repository hygiene rules. *(Note: references non-existent `/invest` and `/invoices` routes and components such as `NavMenu`, `WalletProvider`, `WalletStatus`, `InvoiceList`, and `StatusPill`; active routes are `/marketplace` and `/submit` with `SiteHeader` and `SiteFooter`.)*
+- [`architecture.md`](architecture.md) — **`[planned/outdated]`** App Router structure, route-to-component map, mock vs. live data boundaries, and repository hygiene rules. *(Note: references non-existent `/invest` and `/invoices` routes and components such as `NavMenu`, `WalletStatus`, `InvoiceList`, and `StatusPill`; active routes are `/marketplace` and `/submit` with `SiteHeader` and `SiteFooter`.)*
 - [`api-integration.md`](api-integration.md) — **`[planned/outdated]`** HTTP payload contracts, mock data wiring, error handling, and timeout/truncation guards for backend communication. *(Note: references non-existent `app/invest/page.js`, `app/invest/[id]/page.js`, and `ErrorBanner`; current submission uses `app/submit/SubmitForm.jsx` and `components/UploadZone.jsx`.)*
 - [`observability.md`](observability.md) — Route-level and root error boundaries (`app/**/error.js`, `components/ErrorState.jsx`) and the `reportError` telemetry sink with sensitive-key scrubbing.
 - [`issue-334-cpu-budget-median-throttling.md`](issue-334-cpu-budget-median-throttling.md) — **`[planned/outdated]`** Archived implementation summary for Soroban price-oracle median buffer truncation to prevent CPU budget exhaustion. *(Note: describes Rust smart contract code in `contracts/price-oracle/` with no components in `app/` or `components/`.)*
@@ -26,9 +26,9 @@ Entry point for all contributor and developer documentation under `docs/`.
 
 ## Wallet
 
-- [`wallet-developer-guide.md`](wallet-developer-guide.md) — **`[planned/outdated]`** State machine transitions, persistence rules, and adapter guide for Stellar Freighter wallet integration. *(Note: documents `components/WalletProvider.jsx`, `components/WalletStatus.jsx`, `components/WalletStatusLazy.jsx`, and `components/WalletContext.jsx`, none of which exist in `components/`; current wallet UI lives in `components/wallet/BalanceHint.jsx` and `lib/stellar/`.)*
-- [`wallet-api-reference.md`](wallet-api-reference.md) — **`[planned/outdated]`** Complete API reference for wallet context providers, hooks, status components, and snapshot utilities. *(Note: describes non-existent `WalletProvider`, `WalletStatus`, `WalletStatusLazy`, `WalletContext`, and `NavMenu` components.)*
-- [`wallet-data-flow.md`](wallet-data-flow.md) — **`[planned/outdated]`** Sequence diagrams for SSR hydration, Freighter connection, network verification, and localStorage snapshots. *(Note: references non-existent `WalletProvider`, `WalletStatus`, `WalletStatusLazy`, and `NavMenu` in `components/`.)*
+- [`wallet-developer-guide.md`](wallet-developer-guide.md) — **`[planned/outdated]`** State machine transitions, persistence rules, and adapter guide for Stellar Freighter wallet integration. *(Note: documents legacy `components/WalletStatus.jsx`, `components/WalletStatusLazy.jsx`, and `components/WalletContext.jsx`, none of which exist in `components/`; current wallet UI lives in `components/wallet/WalletProvider.jsx`, `components/wallet/BalanceHint.jsx`, and `lib/stellar/`.)*
+- [`wallet-api-reference.md`](wallet-api-reference.md) — **`[planned/outdated]`** Complete API reference for wallet context providers, hooks, status components, and snapshot utilities. *(Note: describes non-existent `WalletStatus`, `WalletStatusLazy`, `WalletContext`, and `NavMenu` components; current wallet provider lives in `components/wallet/WalletProvider.jsx`.)*
+- [`wallet-data-flow.md`](wallet-data-flow.md) — **`[planned/outdated]`** Sequence diagrams for SSR hydration, Freighter connection, network verification, and localStorage snapshots. *(Note: references non-existent `WalletStatus`, `WalletStatusLazy`, and `NavMenu` in `components/`; current wallet provider lives in `components/wallet/WalletProvider.jsx`.)*
 
 ## Invoice detail
 
@@ -54,5 +54,5 @@ Entry point for all contributor and developer documentation under `docs/`.
 - [`design-tokens.md`](design-tokens.md) — **`[planned/outdated]`** CSS custom properties, WCAG contrast matrix, Tailwind spacing/typography scales, and `ThemeToggle` auto-mode cycle. *(Note: describes a hard-themed dark setup and 3-state `auto`/`light`/`dark` `ThemeToggle` that no longer matches the current light/dark implementation in `components/ThemeToggle.jsx` and `app/globals.css`.)*
 - [`dashboard-theming.md`](dashboard-theming.md) — Light and dark theme token resolution across `components/ThemeToggle.jsx`, `app/layout.js`, and `app/globals.css`.
 - [`theme-theming.md`](theme-theming.md) — **`[planned/outdated]`** Guide to colour palette resolution, Tailwind token mapping, and theme-control components. *(Note: references `components/ThemeOptionsModal.jsx` and `components/ThemeInputs.jsx`, which do not exist in `components/`.)*
-- [`settings-api.md`](settings-api.md) — **`[planned/outdated]`** Component prop reference and helper exports for the user settings route and view. *(Note: documents `app/settings/page.js` and `components/SettingsView.jsx`, neither of which exists in `app/` or `components/`.)*
-- [`settings-data-flow.md`](settings-data-flow.md) — **`[planned/outdated]`** Data flow diagrams and state machine for settings localStorage persistence, inline editing, and error boundaries. *(Note: describes non-existent `app/settings/page.js`, `components/SettingsView.jsx`, `components/InlineEditRow.jsx`, and `components/SettingsErrorBoundary.jsx`.)*
+- [`settings-api.md`](settings-api.md) — Route, component, and local-data helper reference for `app/settings/page.js`, `app/settings/SettingsView.jsx`, and `lib/localData.js`.
+- [`settings-data-flow.md`](settings-data-flow.md) — **`[planned/outdated]`** Data flow diagrams and state machine for settings localStorage persistence, inline editing, and error boundaries. *(Note: describes non-existent `components/SettingsView.jsx`, `components/InlineEditRow.jsx`, and `components/SettingsErrorBoundary.jsx`; current settings live in `app/settings/page.js` and `app/settings/SettingsView.jsx`.)*
