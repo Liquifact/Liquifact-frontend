@@ -107,6 +107,7 @@ test("loadConstraints maps getters and decodes the summary", async () => {
     get_max_per_investor_cap: null,
     get_remaining_funding_capacity: 700n * XLM,
     get_funding_deadline: null,
+    get_funding_deadline_extensions: { count: 2, original_deadline: 1_700_000_000 },
     get_contribution: 5n * XLM,
   };
   const calls = [];
@@ -119,6 +120,7 @@ test("loadConstraints maps getters and decodes the summary", async () => {
   assert.equal(c.maxPerInvestorCap, null);
   assert.equal(c.remainingCapacity, 700n * XLM);
   assert.equal(c.fundingDeadline, null);
+  assert.deepEqual(c.fundingDeadlineExtensions, { count: 2, originalDeadline: 1_700_000_000 });
   assert.equal(c.paused, false);
   assert.equal(c.legalHold, false);
   assert.equal(c.status, 0);
@@ -155,4 +157,18 @@ test("loadConstraints with one failing getter returns a partial result with erro
   assert.equal(c.errors[0].method, "get_remaining_funding_capacity");
   // capacity unknown -> capacity check cannot fail
   assert.equal(validateContribution(10n ** 18n, c, { nowSeconds: NOW }).ok, true);
+});
+
+test("loadConstraints leaves fundingDeadlineExtensions null when getter fails", async () => {
+  const call = async ({ method }) => {
+    if (method === "get_funding_deadline_extensions") throw new Error("HostError: unknown entrypoint");
+    if (method === "get_escrow_summary") return { escrow: { status: 0 }, paused: false, legal_hold: false };
+    if (method === "get_funding_deadline") return 1_800_000_000;
+    return null;
+  };
+  const c = await loadConstraints({ call });
+  assert.equal(c.fundingDeadline, 1_800_000_000);
+  assert.equal(c.fundingDeadlineExtensions, null);
+  assert.equal(c.errors.length, 1);
+  assert.equal(c.errors[0].method, "get_funding_deadline_extensions");
 });
