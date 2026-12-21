@@ -16,14 +16,9 @@
 
 import { useEffect, useId, useState } from "react";
 import { bpsToPercent } from "@/lib/format";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import * as money from "@/lib/money";
 import { annualizedRate, daysToDue, expectedPayout } from "@/lib/yield";
-
-const percentFormatter = new Intl.NumberFormat("en-US", {
-  style: "percent",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 function project({ value, currency, yieldBps, days }) {
   const trimmed = value.trim();
@@ -43,6 +38,8 @@ function project({ value, currency, yieldBps, days }) {
 }
 
 export default function YieldCalculator({ amount = "", yieldBps, dueDate, currency = "USDC", nowMs }) {
+  const t = useT();
+  const locale = useLocale();
   const [value, setValue] = useState(amount ?? "");
   const titleId = useId();
   const inputId = useId();
@@ -58,15 +55,21 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
   const days = daysToDue(dueDate, nowMs);
   const result = project({ value, currency, yieldBps, days });
 
+  const percentFormatter = new Intl.NumberFormat(locale, {
+    style: "percent",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
   return (
     <section className="card yield-calculator" aria-labelledby={titleId}>
-      <h3 id={titleId}>Yield calculator</h3>
+      <h3 id={titleId}>{t("yield.title")}</h3>
       <p className="muted" style={{ fontSize: "0.88rem", marginTop: 4 }}>
-        Projected payout if you fund this invoice and hold it to maturity.
+        {t("yield.lead")}
       </p>
       <div className="form" style={{ marginTop: 14 }}>
         <div className="field">
-          <label htmlFor={inputId}>Investment amount ({currency})</label>
+          <label htmlFor={inputId}>{t("yield.amountLabel", { currency })}</label>
           <input
             id={inputId}
             className="focus-ring"
@@ -78,7 +81,7 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
             aria-describedby={hintId}
           />
           <span className="hint" id={hintId}>
-            Yield {bpsToPercent(yieldBps)} at maturity.
+            {t("yield.hint", { percent: bpsToPercent(yieldBps, locale) })}
           </span>
         </div>
       </div>
@@ -93,35 +96,35 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
           <>
             <div className="kv">
               <div>
-                <span className="k">Projected payout</span>
-                {money.format(result.payout, currency, { maxFractionDigits: 7 })}
+                <span className="k">{t("yield.projectedPayout")}</span>
+                {money.format(result.payout, currency, { maxFractionDigits: 7, locale })}
               </div>
               <div>
-                <span className="k">Profit</span>
-                {money.format(result.profit, currency, { maxFractionDigits: 7 })}
+                <span className="k">{t("yield.profit")}</span>
+                {money.format(result.profit, currency, { maxFractionDigits: 7, locale })}
               </div>
               <div>
-                <span className="k">Days to due</span>
+                <span className="k">{t("yield.daysToDue")}</span>
                 {result.days}
               </div>
               <div>
-                <span className="k">Annualized rate</span>
-                {result.apr === null ? "Not available" : percentFormatter.format(result.apr / 100)}
+                <span className="k">{t("yield.annualizedRate")}</span>
+                {result.apr === null ? t("yield.notAvailable") : percentFormatter.format(result.apr / 100)}
               </div>
             </div>
             {result.apr === null && (
               <p className="muted" style={{ fontSize: "0.85rem", marginTop: 10 }}>
-                This invoice is past due, so no annualized rate is shown.
+                {t("yield.pastDue")}
               </p>
             )}
           </>
         ) : (
           <p className="muted" style={{ fontSize: "0.88rem" }}>
             {result.kind === "zero"
-              ? "Enter an amount greater than zero to see the projection."
+              ? t("yield.zero")
               : result.kind === "invalid"
-                ? "Enter a valid amount (up to 7 decimal places)."
-                : "Enter an amount to see your projected payout."}
+                ? t("yield.invalid")
+                : t("yield.empty")}
           </p>
         )}
       </div>
