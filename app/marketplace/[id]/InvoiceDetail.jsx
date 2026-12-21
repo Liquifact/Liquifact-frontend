@@ -33,7 +33,7 @@ import { loadConstraints, validateContribution, maxFillAmount, CODES } from "@/l
 import { parseToStroops, remainingStroops, stroopsToDisplay } from "@/lib/stellar/amount";
 import { getDefaultStore } from "@/lib/stellar/txStore";
 import { useOnChainFund } from "@/lib/hooks/useOnChainFund";
-import { CONTRACT_ID, NETWORK } from "@/lib/config";
+import { CONTRACT_ID, NETWORK, explorerTxUrl } from "@/lib/config";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { rich, translateKnown } from "@/lib/i18n/rich";
 
@@ -555,7 +555,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                     {chain.state.phase && <strong>{chainText(chain.state.phase)}</strong>}
                     {chain.state.message && <p>{chainText(chain.state.message)}</p>}
                     {chain.state.hash && (
-                      <a className="focus-ring tx-hash" href={`https://stellar.expert/explorer/${NETWORK}/tx/${chain.state.hash}`} target="_blank" rel="noopener noreferrer">
+                      <a className="focus-ring tx-hash" href={explorerTxUrl(chain.state.hash, NETWORK)} target="_blank" rel="noopener noreferrer">
                         {t("invoice.viewTx", { hash: chain.state.hash })}
                       </a>
                     )}

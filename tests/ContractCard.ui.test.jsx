@@ -50,7 +50,7 @@ describe("ContractCard component", () => {
     const link = screen.getByRole("link", { name: /view on stellar\.expert/i });
     expect(link).toHaveAttribute(
       "href",
-      `https://stellar.expert/explorer/mainnet/contract/${ALT_CONTRACT_ID}`
+      `https://stellar.expert/explorer/public/contract/${ALT_CONTRACT_ID}`
     );
     expect(screen.getByText(/soroban escrow · mainnet/i)).toBeInTheDocument();
   });
@@ -71,8 +71,11 @@ describe("ContractCard component", () => {
     expect(explorerContractUrl(TEST_CONTRACT_ID, "testnet")).toBe(
       `https://stellar.expert/explorer/testnet/contract/${TEST_CONTRACT_ID}`
     );
+    expect(explorerContractUrl(ALT_CONTRACT_ID, "mainnet")).toBe(
+      `https://stellar.expert/explorer/public/contract/${ALT_CONTRACT_ID}`
+    );
     expect(explorerContractUrl(ALT_CONTRACT_ID, "pubnet")).toBe(
-      `https://stellar.expert/explorer/pubnet/contract/${ALT_CONTRACT_ID}`
+      `https://stellar.expert/explorer/public/contract/${ALT_CONTRACT_ID}`
     );
   });
 });
