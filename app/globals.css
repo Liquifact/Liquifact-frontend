@@ -546,6 +546,21 @@ pre { background: var(--code-bg); color: var(--code-fg); padding: 16px; border-r
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } .progress > span, * { transition: none !important; } }
 
+/* Market insights */
+.insights-page { padding-bottom: 32px; }
+.insights-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.insights-panel { min-width: 0; }
+.insights-panel h2 { margin-top: 0; }
+.insights-chart { margin: 20px 0 8px; }
+.insights-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.insights-axis { stroke: var(--border); stroke-width: 1; }
+.insights-axis-label { fill: var(--muted); font-size: 11px; }
+.insights-value { fill: var(--fg); font-size: 12px; }
+.insights-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0; list-style: none; font-size: 0.85rem; }
+.insights-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.insights-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+@media (max-width: 760px) { .insights-grid { grid-template-columns: 1fr; } }
+
 /* On-chain funding: scoped contrast, focus and narrow-screen layout. */
 .invoice-detail .invoice-head { flex-wrap: wrap; }
 .funding-card { min-width: 0; }
