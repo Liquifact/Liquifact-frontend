@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState } from "react";
 import { buildTimeline, formatRelative } from "@/lib/timeline";
 import { formatDate } from "@/lib/format";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { useLocale } from "@/lib/i18n/I18nProvider";
 
 /** ─── Style helpers (classes live in app/globals.css) ─────────────────────── */
@@ -103,6 +104,8 @@ function StepIcon({ state, index }) {
  * @param {number}  [props._nowMs]  - Override "now" for deterministic tests
  */
 export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
+  const locale = useLocale();
+  const t = useT();
   const locale = useLocale();
   // Hydration guard: render static UTC dates on first pass, then hydrate with
   // relative text on the client after mount.
@@ -257,6 +260,23 @@ export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
                       <span className="timeline-rel">{relStr}</span>
                     )}
                   </time>
+                )}
+
+                {/* Funding deadline extension note */}
+                {step.extensions && step.extensions.count > 0 && (
+                  <span
+                    className="timeline-note"
+                    data-testid="deadline-extensions-note"
+                  >
+                    {step.extensions.originalDeadline
+                      ? t("timeline.deadlineExtended", {
+                          count: step.extensions.count,
+                          date: formatStepDate(step.extensions.originalDeadline, locale),
+                        })
+                      : t("timeline.deadlineExtendedNoDate", {
+                          count: step.extensions.count,
+                        })}
+                  </span>
                 )}
               </div>
             </li>

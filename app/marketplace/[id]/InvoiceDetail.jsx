@@ -8,12 +8,13 @@ import FundingProgress from "@/components/FundingProgress";
 import StatusBadge from "@/components/StatusBadge";
 import RiskBadge from "@/components/RiskBadge";
 import RiskFactorsCard from "@/components/RiskFactorsCard";
-import ContractCard from "@/components/ContractCard";
+import ContractCard, { getContractCardLabels } from "@/components/ContractCard";
 import ActivityFeed from "./ActivityFeed";
 import EscrowRules from "@/components/escrow/EscrowRules";
 import { useNotifications } from "@/components/NotificationsProvider";
 import { useOptionalToast } from "@/components/toast/ToastProvider";
 import FundersTable from "@/components/escrow/FundersTable";
+import DocumentVerifier from "@/components/escrow/DocumentVerifier";
 import TokenCheck, { useFundingTokenCheck } from "@/components/escrow/TokenCheck";
 import { fundInvoice, getEscrowLive, getInvoice, listInvoices } from "@/lib/api";
 import BalanceHint from "@/components/wallet/BalanceHint";
@@ -30,10 +31,12 @@ import { bpsToPercent, formatAmount, formatDate, fundedPercent, shortAddress } f
 import * as money from "@/lib/money";
 import { computeListMedians, scoreInvoice } from "@/lib/risk";
 import { loadConstraints, validateContribution, maxFillAmount, CODES } from "@/lib/escrow/constraints";
+import { loadFees } from "@/lib/escrow/fees";
 import { parseToStroops, remainingStroops, stroopsToDisplay } from "@/lib/stellar/amount";
 import { getDefaultStore } from "@/lib/stellar/txStore";
 import { useOnChainFund } from "@/lib/hooks/useOnChainFund";
-import { CONTRACT_ID, NETWORK } from "@/lib/config";
+import { NETWORK } from "@/lib/config";
+import { CONTRACT_ID, NETWORK, explorerTxUrl } from "@/lib/config";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { rich, translateKnown } from "@/lib/i18n/rich";
 
@@ -102,6 +105,9 @@ function offChainRemaining(inv) {
 // ExitPanel uses @stellar/stellar-sdk and the Freighter browser API — SSR-unsafe.
 // Lazy-load so the Soroban SDK never runs on the server.
 const ExitPanel = dynamic(() => import("@/components/invest/ExitPanel"), { ssr: false });
+// PositionCard reads the Soroban contract via lib/escrow/position.js — SSR-unsafe,
+// so it is lazy-loaded like ExitPanel.
+const PositionCard = dynamic(() => import("@/components/invest/PositionCard"), { ssr: false });
 
 // Codes that disable the Fund button outright (amount edits cannot fix them).
 const BLOCKING_CODES = new Set([CODES.PAUSED, CODES.LEGAL_HOLD, CODES.DEADLINE_PASSED, CODES.NOT_OPEN]);
@@ -121,7 +127,7 @@ const FALLBACK_WALLET = Object.freeze({
   openPicker: () => {},
 });
 
-export default function InvoiceDetail({ id, initialInvoice = null, loadConstraintsFn = loadConstraints }) {
+export default function InvoiceDetail({ id, initialInvoice = null, loadConstraintsFn = loadConstraints, loadFeesFn = loadFees }) {
   // With server-prefetched data (#1522) the first render is complete: no skeleton, no fetch.
   const [state, setState] = useState(() =>
     initialInvoice ? { loading: false, data: initialInvoice, offline: false } : { loading: true, data: null, offline: false },
@@ -134,27 +140,35 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const toast = useOptionalToast();
   const [busy, setBusy] = useState(false);
   const [rules, setRules] = useState({ loading: false, data: null, error: null });
+  const [fees, setFees] = useState({ loading: false, data: null, error: null });
   const { follow, unfollow, isFollowing } = useNotifications();
   const [walletAddress, setWalletAddress] = useState(null);
+  const [positionNonce, setPositionNonce] = useState(0);
+  const refreshPosition = useCallback(() => setPositionNonce((n) => n + 1), []);
   const [balanceValidation, setBalanceValidation] = useState({ ok: true, message: null });
-  const tokenCheck = useFundingTokenCheck(state.data, { enabled: Boolean(state.data?.onChain) });
+  const inv = state.data;
+  // Resolve the invoice's escrow once; every on-chain reader below uses this id.
+  const escrow = useMemo(() => escrowFor(inv), [inv]);
+  const contractId = escrow?.contractId ?? null;
+  const noEscrow = Boolean(inv?.onChain && !contractId);
+  const tokenCheck = useFundingTokenCheck(inv, { enabled: Boolean(inv?.onChain), contractId });
   const apiLock = useRef(false);
   const refreshInvoice = useCallback(async () => {
     const [invoice, live] = await Promise.all([getInvoice(id), getEscrowLive().catch(() => null)]);
-    if (invoice.data && live?.contractId === CONTRACT_ID && live.escrow?.invoice_id === id) {
-      const escrow = live.escrow;
+    if (invoice.data && contractId && live?.contractId === contractId && live.escrow?.invoice_id === id) {
+      const liveEscrow = live.escrow;
       invoice.data = {
         ...invoice.data,
-        amount: stroopsToDisplay(BigInt(escrow.funding_target ?? escrow.amount)),
-        fundedAmount: stroopsToDisplay(BigInt(escrow.funded_amount)),
-        status: ESCROW_STATUSES[escrow.status] ?? invoice.data.status,
+        amount: stroopsToDisplay(BigInt(liveEscrow.funding_target ?? liveEscrow.amount)),
+        fundedAmount: stroopsToDisplay(BigInt(liveEscrow.funded_amount)),
+        status: ESCROW_STATUSES[liveEscrow.status] ?? invoice.data.status,
       };
     }
     setState({ loading: false, ...invoice });
-  }, [id]);
+  }, [id, contractId]);
   // Without a WalletProvider (isolated renders, embeds) fall back to Freighter directly.
   const wallet = useOptionalWallet() ?? FALLBACK_WALLET;
-  const chain = useOnChainFund(id, refreshInvoice);
+  const chain = useOnChainFund(id, refreshInvoice, contractId);
   // Prefer the account explicitly connected for signing; fall back to the detected wallet.
   const investorAddress = chain.address || wallet.address || walletAddress;
 
@@ -190,21 +204,35 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     };
   }, [id]);
 
-  const inv = state.data;
 
-  // Read the escrow's funding constraints once per page view (on-chain only).
+  // Read the escrow's fee parameters once per page view (on-chain only).
   useEffect(() => {
     if (!inv?.onChain) return undefined;
     let alive = true;
+    const feeContractId = escrowFor(inv)?.contractId || CONTRACT_ID;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Fetch escrow fees on mount
+    setFees({ loading: true, data: null, error: null });
+    loadFeesFn({ contractId: feeContractId })
+      .then((data) => alive && setFees({ loading: false, data, error: null }))
+      .catch((err) => alive && setFees({ loading: false, data: null, error: err?.message || "fee read failed" }));
+    return () => {
+      alive = false;
+    };
+  }, [inv, loadFeesFn]);
+
+  // Read the escrow's funding constraints once per page view (on-chain only).
+  useEffect(() => {
+    if (!inv?.onChain || !contractId) return undefined;
+    let alive = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Fetch escrow constraints on mount
     setRules({ loading: true, data: null, error: null });
-    loadConstraintsFn({})
+    loadConstraintsFn({ contractId })
       .then((data) => alive && setRules({ loading: false, data, error: null }))
       .catch((err) => alive && setRules({ loading: false, data: null, error: err?.message || "read failed" }));
     return () => {
       alive = false;
     };
-  }, [inv?.onChain, loadConstraintsFn]);
+  }, [inv?.onChain, contractId, loadConstraintsFn]);
 
   // Status-level blockers (paused / legal hold / deadline / not open) apply
   // regardless of the typed amount; checked with a zero amount so amount
@@ -230,7 +258,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const constraintText = (v) => (v && CONSTRAINT_KEYS.has(v.code) ? t(`invoice.constraint.${v.code}`) : v?.message);
   const chainText = (text) => translateKnown(t, CHAIN_MESSAGES, text);
   const maxFill = rules.data ? maxFillAmount(rules.data) : null;
-  const fundDisabled = busy || state.offline || blocking !== null || (validation !== null && !validation.ok);
+  const fundDisabled = busy || state.offline || noEscrow || blocking !== null || (validation !== null && !validation.ok);
 
   async function handleConfirmReview() {
     const fundedInput = chain.review?.amount || amount.trim();
@@ -243,6 +271,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
             hash: result.hash,
             label: `Fund ${inv.id} (${fundedInput} ${inv.currency || "USDC"})`,
             invoiceId: inv.id,
+            performanceFeeBps: fees.data?.performanceFeeBps ?? null,
           });
           store.update(result.hash, { status: "SUCCESS" });
         } catch {
@@ -251,11 +280,16 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
       }
       setAmount("");
       follow(id); // auto-follow so future status changes surface in the bell
+      refreshPosition();
     }
   }
 
   async function onFund(e) {
     e.preventDefault();
+    if (noEscrow) {
+      setMsg({ kind: "err", text: t("invoice.contractNotRegistered") });
+      return;
+    }
     if (inv?.onChain && rules.data) {
       const stroops = parseToStroops(amount);
       if (stroops === null || stroops <= 0n) {
@@ -281,6 +315,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
               hash: result.hash,
               label: t("invoice.txLabel", { id: inv.id, amount: fundedInput, currency: inv.currency || "USDC" }),
               invoiceId: inv.id,
+              performanceFeeBps: fees.data?.performanceFeeBps ?? null,
             });
             store.update(result.hash, { status: "SUCCESS" });
           } catch {
@@ -289,6 +324,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
         }
         setAmount("");
         follow(id); // auto-follow so future status changes surface in the bell
+        refreshPosition();
       }
       return;
     }
@@ -349,6 +385,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   // Refresh invoice data after a successful exit action
   function onContribRefresh() {
     getInvoice(id).then((r) => setState({ loading: false, ...r }));
+    refreshPosition();
   }
 
   if (state.loading) {
@@ -374,9 +411,6 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const fundingBusy = inv.onChain ? chain.busy || chain.connecting : busy;
   const isCancelled = inv.status === "cancelled";
   const risk = scoreInvoice(inv, undefined, medians);
-  // Per-invoice escrow from the registry (#1375); never fall back to another invoice's contract.
-  const escrow = escrowFor(inv);
-  const contractId = escrow?.contractId ?? null;
 
   async function refreshOnChainInvoice() {
     const { readSmeEscrow } = await import("@/lib/stellar/soroban");
@@ -465,6 +499,11 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
             )}
             {inv.status === "open" ? (
               <form className="form" onSubmit={onFund} style={{ marginTop: 12 }}>
+                {noEscrow && (
+                  <div className="notice notice-warn" role="alert" style={{ marginBottom: 10 }}>
+                    {t("invoice.contractNotRegistered")}. {t("invoice.fundingDisabledNoEscrow")}
+                  </div>
+                )}
                 <div className="field">
                   <label htmlFor="amount">{t("invoice.amountLabel", { currency: inv.currency })}</label>
                   <div className="amount-row">
@@ -478,7 +517,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                       placeholder={t("invoice.amountPlaceholder", { amount: remaining })}
                       aria-invalid={validation && !validation.ok ? true : undefined}
                       aria-describedby="amount-error amount-hint amount-balance"
-                      disabled={fundingBusy || (inv.onChain && chain.pending)}
+                      disabled={fundingBusy || noEscrow || (inv.onChain && chain.pending)}
                     />
                     {inv.onChain && maxFill !== null && maxFill > 0n && (
                       <button
@@ -556,7 +595,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                     {chain.state.phase && <strong>{chainText(chain.state.phase)}</strong>}
                     {chain.state.message && <p>{chainText(chain.state.message)}</p>}
                     {chain.state.hash && (
-                      <a className="focus-ring tx-hash" href={`https://stellar.expert/explorer/${NETWORK}/tx/${chain.state.hash}`} target="_blank" rel="noopener noreferrer">
+                      <a className="focus-ring tx-hash" href={explorerTxUrl(chain.state.hash, NETWORK)} target="_blank" rel="noopener noreferrer">
                         {t("invoice.viewTx", { hash: chain.state.hash })}
                       </a>
                     )}
@@ -582,12 +621,25 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 open={Boolean(chain.review)}
                 amount={chain.review.amount}
                 currency={inv.currency || "USDC"}
-                escrow={chain.review.escrow || escrow?.contractId || CONTRACT_ID}
+                escrow={chain.review.escrow || contractId}
                 fee={chain.review.fee}
                 network={chain.review.network || NETWORK}
+                yieldBps={inv.yieldBps}
+                fees={fees.data}
+                feeError={fees.error}
                 onConfirm={handleConfirmReview}
                 onCancel={chain.cancel}
                 busy={chain.busy}
+              />
+            )}
+
+            {/* ── Investor position card (on-chain invoices, connected wallet only) ── */}
+            {inv.onChain && investorAddress && contractId && (
+              <PositionCard
+                contractId={contractId}
+                investor={investorAddress}
+                currency={inv.currency || "USDC"}
+                refreshKey={positionNonce}
               />
             )}
 
@@ -611,10 +663,13 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
 
         <div style={{ marginTop: 20 }}>
           <YieldCalculator
+            invoiceId={inv.id}
             amount={amount}
             yieldBps={inv.yieldBps}
             dueDate={inv.dueDate}
             currency={inv.currency || "USDC"}
+            fees={inv.onChain ? fees.data : null}
+            feeError={inv.onChain ? fees.error : null}
           />
         </div>
 
@@ -624,7 +679,17 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
           </div>
         )}
         <div style={{ marginTop: 24 }}>
-          <LifecycleTimeline invoice={inv} />
+          <LifecycleTimeline
+            invoice={inv}
+            escrow={
+              inv.onChain && rules.data && (rules.data.fundingDeadline != null || rules.data.fundingDeadlineExtensions != null)
+                ? {
+                    funding_deadline: rules.data.fundingDeadline,
+                    funding_deadline_extensions: rules.data.fundingDeadlineExtensions,
+                  }
+                : null
+            }
+          />
         </div>
 
         {risk.band && (
@@ -637,17 +702,26 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
           <>
             <div style={{ marginTop: 20 }}>
               {escrow ? (
-                <ContractCard contractId={escrow.contractId} network={NETWORK} />
-              ) : (
+                <ContractCard
+                  contractId={escrow.contractId}
+                  network={NETWORK}
+                  labels={getContractCardLabels(t, NETWORK)}
+                />
+              ) : inv.status !== "open" ? (
                 <div className="notice notice-warn" role="alert">
                   {t("invoice.contractNotRegistered")}
                 </div>
-              )}
+              ) : null}
             </div>
-            <FundersTable currency={inv.currency} />
+            {contractId && <FundersTable contractId={contractId} currency={inv.currency} />}
+            {contractId && <div style={{ marginTop: 20 }}><DocumentVerifier contractId={contractId} /></div>}
           </>
         )}
-        {inv.onChain && <div style={{ marginTop: 20 }}><ActivityFeed invoiceId={inv.id} /></div>}
+        {inv.onChain && contractId && (
+          <div style={{ marginTop: 20 }}>
+            <ActivityFeed invoiceId={inv.id} contractId={contractId} />
+          </div>
+        )}
       </div>
     </section>
   );

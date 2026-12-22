@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getInvoice } from "@/lib/api";
 import { NETWORK } from "@/lib/config";
-import { formatDate, shortAddress } from "@/lib/format";
+import { bpsToPercent, formatDate, shortAddress } from "@/lib/format";
+import { useT } from "@/lib/i18n/I18nProvider";
 import { buildReceipt } from "@/lib/receipt";
 import { getWalletAddress } from "@/lib/stellar/freighter";
 import { getDefaultStore } from "@/lib/stellar/txStore";
 import { useLocale } from "@/lib/i18n/I18nProvider";
 
 export default function Receipt({ invoiceId, txHash }) {
+  const t = useT();
   const locale = useLocale();
   const [state, setState] = useState({ loading: true, receipt: null });
 
@@ -181,6 +183,26 @@ export default function Receipt({ invoiceId, txHash }) {
                 <span className="k">Due date</span>
                 {receipt.dueDateFormatted}
               </div>
+              {receipt.netYieldFormatted && (
+                <>
+                  <div data-testid="receipt-gross-payout">
+                    <span className="k">{t("fees.grossPayout")}</span>
+                    {receipt.grossPayoutFormatted}
+                  </div>
+                  <div data-testid="receipt-performance-fee">
+                    <span className="k">{t("fees.performanceFee")} ({bpsToPercent(receipt.performanceFeeBps)})</span>
+                    -{receipt.performanceFeeFormatted}
+                  </div>
+                  <div data-testid="receipt-net-yield">
+                    <span className="k">{t("fees.netYield")}</span>
+                    <strong>{receipt.netYieldFormatted}</strong>
+                  </div>
+                  <div data-testid="receipt-net-payout">
+                    <span className="k">{t("fees.netPayout")}</span>
+                    <strong>{receipt.netPayoutFormatted}</strong>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
