@@ -43,6 +43,7 @@ vi.mock("@/components/escrow/TokenCheck", () => ({
   useFundingTokenCheck: () => ({ loading: false, ok: true, reason: "match" }),
 }));
 vi.mock("@/lib/escrow/constraints", async (original) => ({ ...(await original()), loadConstraints: vi.fn(() => new Promise(() => {})) }));
+vi.mock("@/lib/escrow/fees", async (original) => ({ ...(await original()), loadFees: vi.fn(() => new Promise(() => {})) }));
 vi.mock("@/components/wallet/BalanceHint", () => ({ default: () => null }));
 vi.mock("@/components/escrow/FundersTable", () => ({ default: () => null }));
 vi.mock("@/components/invest/ExitPanel", () => ({ default: () => null }));

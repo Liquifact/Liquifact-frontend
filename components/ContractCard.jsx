@@ -3,21 +3,32 @@ import { explorerContractUrl, NETWORK } from "@/lib/config";
 
 export { explorerContractUrl };
 
-export default function ContractCard({ contractId, network = NETWORK }) {
+export function getContractCardLabels(translate, network) {
+  return {
+    eyebrow: translate("contractCard.eyebrow", { network }),
+    title: translate("contractCard.title"),
+    description: translate("contractCard.description"),
+    copyId: translate("contractCard.copyId"),
+    viewExplorer: translate("contractCard.viewExplorer"),
+  };
+}
+
+export default function ContractCard({ contractId, network = NETWORK, labels }) {
   if (!contractId) return null;
+  if (!labels) throw new TypeError("ContractCard requires localized labels");
   const explorerUrl = explorerContractUrl(contractId, network);
 
   return (
     <div className="card">
-      <div className="eyebrow">Soroban escrow · {network}</div>
-      <h3 style={{ marginTop: 6 }}>Deployed escrow contract</h3>
-      <p className="muted">Investor funds are held by this contract until the invoice settles.</p>
+      <div className="eyebrow">{labels.eyebrow}</div>
+      <h3 style={{ marginTop: 6 }}>{labels.title}</h3>
+      <p className="muted">{labels.description}</p>
       <div className="contract">
         <span className="addr">{contractId}</span>
         <div className="btn-row">
-          <CopyButton value={contractId} ariaLabel="Copy escrow contract ID" />
+          <CopyButton value={contractId} ariaLabel={labels.copyId} />
           <a className="btn btn-ghost" href={explorerUrl} target="_blank" rel="noopener noreferrer">
-            View on stellar.expert ↗
+            {labels.viewExplorer}
           </a>
         </div>
       </div>
