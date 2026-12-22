@@ -80,6 +80,21 @@ test("buildReceipt uses custom network in explorerUrl", () => {
   assert.equal(receipt.explorerUrl, `https://stellar.expert/explorer/public/tx/${VALID_HASH}`);
 });
 
+test("buildReceipt normalizes mainnet and pubnet explorer links to public", () => {
+  for (const network of ["mainnet", "pubnet"]) {
+    const receipt = buildReceipt({
+      tx: SAMPLE_TX,
+      invoice: SAMPLE_INVOICE,
+      amountStroops: 10000000n,
+      network,
+    });
+
+    assert.ok(receipt);
+    assert.equal(receipt.network, network);
+    assert.equal(receipt.explorerUrl, `https://stellar.expert/explorer/public/tx/${VALID_HASH}`);
+  }
+});
+
 test("buildReceipt returns null for unknown or missing tx", () => {
   assert.equal(buildReceipt({ tx: null, invoice: SAMPLE_INVOICE }), null);
   assert.equal(buildReceipt({ tx: undefined, invoice: SAMPLE_INVOICE }), null);

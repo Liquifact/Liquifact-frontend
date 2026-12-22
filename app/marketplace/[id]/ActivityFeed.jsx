@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CONTRACT_ID, NETWORK } from "@/lib/config";
+import { CONTRACT_ID, NETWORK, explorerTxUrl } from "@/lib/config";
 import { getRpcEndpoints, withFailover } from "@/lib/stellar/rpc";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import {
@@ -174,6 +174,7 @@ export default function ActivityFeed({ invoiceId }) {
                   <div key={name}><dt className="k">{name}</dt><dd className="mono">{displayValue(value)}</dd></div>
                 ))}
               </dl>
+              <a href={explorerTxUrl(event.txHash, NETWORK)} target="_blank" rel="noreferrer">View transaction</a>
               <a href={`https://stellar.expert/explorer/${NETWORK}/tx/${event.txHash}`} target="_blank" rel="noreferrer">{t("activity.viewTransaction")}</a>
             </li>
           ))}
