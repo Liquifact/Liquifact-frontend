@@ -30,6 +30,15 @@ export default function ContractCard({ contractId, network = NETWORK, labels }) 
           <a className="btn btn-ghost" href={explorerUrl} target="_blank" rel="noopener noreferrer">
             {labels.viewExplorer}
           </a>
+          {/* Link to governance page for this contract */}
+          <Link
+            className="btn btn-ghost"
+            href={`/marketplace/${contractId}/escrow/governance`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Governance
+          </Link>
         </div>
       </div>
     </div>
