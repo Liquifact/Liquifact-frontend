@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { calculateNetWithdrawal, deriveSmeActions } from "@/lib/smeActions";
 import { getPublicKey } from "@/lib/stellar/freighter";
 import { explorerTxUrl } from "@/lib/stellar/index";
@@ -8,15 +9,19 @@ import { readSmeEscrow, submitSmeAction } from "@/lib/stellar/soroban";
 
 const STROOPS_PER_TOKEN = 10_000_000n;
 
-function formatStroops(amount, currency) {
+function formatStroops(amount, currency, locale) {
   const value = BigInt(amount);
   const whole = value / STROOPS_PER_TOKEN;
   const fraction = (value % STROOPS_PER_TOKEN)
     .toString()
     .padStart(7, "0")
     .replace(/0+$/, "");
-  const formattedWhole = whole.toLocaleString("en-US");
-  return `${formattedWhole}${fraction ? `.${fraction}` : ""} ${currency}`;
+  const formattedWhole = whole.toLocaleString(locale);
+  if (!fraction) return `${formattedWhole} ${currency}`;
+  const decimalSeparator = new Intl.NumberFormat(locale)
+    .formatToParts(1.1)
+    .find((part) => part.type === "decimal")?.value || ".";
+  return `${formattedWhole}${decimalSeparator}${fraction} ${currency}`;
 }
 
 export default function SmeActionsCard({
@@ -24,6 +29,8 @@ export default function SmeActionsCard({
   currency,
   onRefresh,
 }) {
+  const locale = useLocale();
+  const t = useT();
   const [wallet, setWallet] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -54,13 +61,13 @@ export default function SmeActionsCard({
       try {
         await refresh(key);
       } catch (error) {
-        if (active) setLoadError(error.message || "Could not load escrow readiness.");
+        if (active) setLoadError(error.message || t("sme.loadError"));
       }
     });
     return () => {
       active = false;
     };
-  }, [refresh]);
+  }, [refresh, t]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -97,7 +104,7 @@ export default function SmeActionsCard({
         if (dialogRef.current?.open) dialogRef.current.close();
         return;
       }
-      setMessage({ kind: "ok", text: `Transaction confirmed: ${hash}` });
+      setMessage({ kind: "ok", text: t("sme.txConfirmed", { hash }) });
       setSelectedAction(null);
       if (dialogRef.current?.open) dialogRef.current.close();
       try {
@@ -106,13 +113,15 @@ export default function SmeActionsCard({
       } catch (error) {
         setMessage({
           kind: "err",
-          text: `Transaction confirmed, but escrow refresh failed: ${error.message || "unknown error"}`,
+          text: t("sme.txConfirmedRefreshFailed", {
+            error: error.message || t("sme.unknownError"),
+          }),
         });
       }
     } catch (error) {
       setMessage({
         kind: "err",
-        text: error.message || "The transaction was rejected or failed.",
+        text: error.message || t("sme.txFailed"),
       });
     } finally {
       setPending(false);
@@ -121,28 +130,40 @@ export default function SmeActionsCard({
 
   if (!actions?.isSme) return null;
 
+  const formattedFeeBps = snapshot
+    ? new Intl.NumberFormat(locale).format(snapshot.protocolFeeBps)
+    : "";
+  const withdrawReason = actions.withdraw.reasonCode
+    ? t(`sme.withdraw.reason.${actions.withdraw.reasonCode}`)
+    : actions.withdraw.reason;
+  const settleReasons = (actions.settle.reasonCodes || []).map((code) =>
+    t(`sme.settle.reason.${code}`),
+  );
+
   return (
     <section className="card sme-actions" aria-labelledby="sme-actions-title">
-      <h3 id="sme-actions-title">SME actions</h3>
+      <h3 id="sme-actions-title">{t("sme.title")}</h3>
       {loadError && <p className="notice notice-err">{loadError}</p>}
       {snapshot && (
         <>
           <div className="sme-action">
-            <h4>Withdraw liquidity</h4>
+            <h4>{t("sme.withdraw.heading")}</h4>
             <p>
-              Funded amount:{" "}
+              {t("sme.withdraw.fundedAmount")}{" "}
               <strong>{formatStroops(
                 snapshot.escrow.funded_amount ?? snapshot.escrow.fundedAmount ?? 0,
                 currency,
+                locale,
               )}</strong>
             </p>
             <p className="muted">
-              Protocol fee ({snapshot.protocolFeeBps} bps) is deducted. Estimated net:
+              {t("sme.withdraw.feeNoticePrefix", { bps: formattedFeeBps })}
               {" "}
-              <strong>{formatStroops(snapshot.netWithdrawal, currency)}</strong>.
+              <strong>{formatStroops(snapshot.netWithdrawal, currency, locale)}</strong>
+              {t("sme.withdraw.feeNoticeSuffix")}
             </p>
-            {!actions.withdraw.enabled && (
-              <p className="muted" role="status">{actions.withdraw.reason}</p>
+            {!actions.withdraw.enabled && withdrawReason && (
+              <p className="muted" role="status">{withdrawReason}</p>
             )}
             <button
               className="btn btn-primary"
@@ -153,19 +174,16 @@ export default function SmeActionsCard({
                 setMessage(null);
               }}
             >
-              Withdraw liquidity
+              {t("sme.withdraw.button")}
             </button>
           </div>
           <div className="sme-action">
-            <h4>Settle invoice</h4>
-            {!actions.settle.enabled && (
+            <h4>{t("sme.settle.heading")}</h4>
+            {!actions.settle.enabled && settleReasons.length > 0 && (
               <ul className="sme-action-reasons">
-                {actions.settle.reason
-                  .split(". ")
-                  .filter(Boolean)
-                  .map((reason) => (
-                    <li key={reason}>{reason.endsWith(".") ? reason : `${reason}.`}</li>
-                  ))}
+                {settleReasons.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
               </ul>
             )}
             <button
@@ -177,7 +195,7 @@ export default function SmeActionsCard({
                 setMessage(null);
               }}
             >
-              Settle invoice
+              {t("sme.settle.button")}
             </button>
           </div>
         </>
@@ -202,18 +220,14 @@ export default function SmeActionsCard({
         onClose={() => setSelectedAction(null)}
       >
         <h3 id="sme-confirm-title">
-          Confirm {selectedAction === "withdraw" ? "withdrawal" : "settlement"}
+          {selectedAction === "withdraw"
+            ? t("sme.confirm.withdrawTitle")
+            : t("sme.confirm.settleTitle")}
         </h3>
         {selectedAction === "withdraw" ? (
-          <p>
-            Withdraw the funded liquidity to the connected SME wallet. The
-            protocol fee will be deducted before the net amount is transferred.
-          </p>
+          <p>{t("sme.confirm.withdrawBody")}</p>
         ) : (
-          <p>
-            Settling moves the settlement pool from the SME wallet into the
-            escrow to repay investors. Continue only after the debtor has paid.
-          </p>
+          <p>{t("sme.confirm.settleBody")}</p>
         )}
         <div className="btn-row">
           <button
@@ -222,7 +236,7 @@ export default function SmeActionsCard({
             disabled={pending}
             onClick={confirmAction}
           >
-            {pending ? "Waiting for wallet…" : "Confirm and sign"}
+            {pending ? t("sme.confirm.waiting") : t("sme.confirm.submit")}
           </button>
           <button
             type="button"
@@ -230,7 +244,7 @@ export default function SmeActionsCard({
             disabled={pending}
             onClick={() => dialogRef.current?.close()}
           >
-            Cancel
+            {t("sme.confirm.cancel")}
           </button>
         </div>
       </dialog>

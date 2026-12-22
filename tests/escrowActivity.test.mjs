@@ -12,13 +12,13 @@ import {
 
 const b64 = (v, opts) => nativeToScVal(v, opts).toXDR("base64");
 
-function rawEvent(id, invoiceId) {
+function rawEvent(id, invoiceId, name = "fund") {
   return {
     id,
     ledger: 123,
     txHash: "a".repeat(64),
     ledgerClosedAt: "2026-10-01T00:00:00Z",
-    topic: [b64("fund", { type: "symbol" })],
+    topic: [b64(name, { type: "symbol" })],
     value: b64({ invoice_id: invoiceId, amount: 5n }, { type: { invoice_id: ["symbol", "string"], amount: ["symbol", "i128"] } }),
   };
 }
@@ -96,10 +96,18 @@ function createPoller(overrides = {}) {
 test("decodeContractEvent names the event and exposes its fields", () => {
   const ev = decodeContractEvent(rawEvent("e1", "INV_0001"));
   assert.equal(ev.name, "fund");
+  assert.equal(ev.type, "fund");
+  assert.equal(String(ev.vars.invoice_id), "INV_0001");
   assert.equal(ev.ledger, 123);
   assert.equal(String(ev.fields.invoice_id), "INV_0001");
   assert.ok(eventMatchesInvoice(ev, "INV_0001"));
   assert.ok(!eventMatchesInvoice(ev, "INV_0002"));
+});
+
+test("decodeContractEvent returns stable types for escrow actions", () => {
+  for (const type of ["fund", "unfund", "refund", "settle", "withdraw"]) {
+    assert.equal(decodeContractEvent(rawEvent(`e-${type}`, "INV_0001", type)).type, type);
+  }
 });
 
 test("fetchEscrowActivity posts getEvents and paginates by cursor", async () => {

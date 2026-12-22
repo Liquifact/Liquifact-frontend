@@ -1,6 +1,8 @@
 import Link from "next/link";
-import ContractCard from "@/components/ContractCard";
+import ContractCard, { getContractCardLabels } from "@/components/ContractCard";
 import { API_DOCS_URL, API_URL, CONTRACT_ID, EXPLORER_URL, NETWORK, REPOS } from "@/lib/config";
+import { getDictionary, t } from "@/lib/i18n";
+import { getLocale } from "@/lib/i18n/server";
 import { pageMeta } from "@/lib/seo";
 
 export const metadata = pageMeta({
@@ -42,7 +44,13 @@ const ENTRYPOINTS = [
   ["get_protocol_fee_bps", "Read the protocol fee rate applied to SME withdrawals."],
 ];
 
-export default function DocsPage() {
+export default async function DocsPage() {
+  const locale = await getLocale();
+  const dict = getDictionary(locale);
+  const contractLabels = getContractCardLabels(
+    (key, vars) => t(dict, key, { locale, ...vars }),
+    NETWORK,
+  );
   return (
     <section className="section">
       <div className="container docs-layout">
@@ -147,7 +155,7 @@ curl -X POST ${API_URL}/api/invoices \\
               The escrow is deployed on Stellar <strong>{NETWORK}</strong> as{" "}
               <a href={EXPLORER_URL}><code>{CONTRACT_ID}</code></a>.
             </p>
-            <ContractCard contractId={CONTRACT_ID} network={NETWORK} />
+            <ContractCard contractId={CONTRACT_ID} network={NETWORK} labels={contractLabels} />
             <div className="table-wrap" style={{ marginTop: 20 }}>
               <table className="table">
                 <thead><tr><th>Entrypoint</th><th>Purpose</th></tr></thead>
