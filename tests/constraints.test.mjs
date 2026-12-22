@@ -156,3 +156,38 @@ test("loadConstraints with one failing getter returns a partial result with erro
   // capacity unknown -> capacity check cannot fail
   assert.equal(validateContribution(10n ** 18n, c, { nowSeconds: NOW }).ok, true);
 });
+
+// ── Pure module has zero SDK import (issue #1652) ─────────────────────────
+
+test("validate.js does not import from @stellar/stellar-sdk or stellar/rpc", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const { dirname, join } = await import("node:path");
+  const __dir = dirname(fileURLToPath(import.meta.url));
+  const raw = readFileSync(join(__dir, "../lib/escrow/validate.js"), "utf8");
+  // Strip block and line comments before scanning for import paths.
+  const src = raw
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/[^\n]*/g, "");
+  assert.ok(
+    !src.includes("@stellar/stellar-sdk"),
+    "validate.js must not import @stellar/stellar-sdk"
+  );
+  assert.ok(
+    !src.includes("../stellar/rpc"),
+    "validate.js must not import from lib/stellar/rpc"
+  );
+  assert.ok(
+    !src.includes("../stellar/fund"),
+    "validate.js must not import from lib/stellar/fund"
+  );
+});
+
+test("pure helpers are importable from validate.js without SDK", async () => {
+  const { validateContribution, maxFillAmount, remainingCapRoom, CODES } =
+    await import("../lib/escrow/validate.js");
+  assert.equal(typeof validateContribution, "function");
+  assert.equal(typeof maxFillAmount, "function");
+  assert.equal(typeof remainingCapRoom, "function");
+  assert.ok(CODES.PAUSED && CODES.NOT_OPEN && CODES.BELOW_FLOOR);
+});

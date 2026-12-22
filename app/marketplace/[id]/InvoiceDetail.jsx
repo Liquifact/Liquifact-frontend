@@ -9,12 +9,20 @@ import StatusBadge from "@/components/StatusBadge";
 import RiskBadge from "@/components/RiskBadge";
 import RiskFactorsCard from "@/components/RiskFactorsCard";
 import ContractCard from "@/components/ContractCard";
-import ActivityFeed from "./ActivityFeed";
 import EscrowRules from "@/components/escrow/EscrowRules";
 import { useNotifications } from "@/components/NotificationsProvider";
 import { useOptionalToast } from "@/components/toast/ToastProvider";
-import FundersTable from "@/components/escrow/FundersTable";
 import TokenCheck, { useFundingTokenCheck } from "@/components/escrow/TokenCheck";
+// ActivityFeed and FundersTable are only rendered for on-chain invoices;
+// load them lazily so their modules never land in off-chain page bundles.
+const ActivityFeed = dynamic(
+  () => import("./ActivityFeed").catch(() => ({ default: () => null })),
+  { ssr: false }
+);
+const FundersTable = dynamic(
+  () => import("@/components/escrow/FundersTable").catch(() => ({ default: () => null })),
+  { ssr: false }
+);
 import { fundInvoice, getEscrowLive, getInvoice, listInvoices } from "@/lib/api";
 import BalanceHint from "@/components/wallet/BalanceHint";
 import { validateContribution as checkApiContribution, creditedAmount } from "@/lib/contribution";
@@ -29,13 +37,25 @@ import { escrowFor } from "@/lib/escrow/registry";
 import { bpsToPercent, formatAmount, formatDate, fundedPercent, shortAddress } from "@/lib/format";
 import * as money from "@/lib/money";
 import { computeListMedians, scoreInvoice } from "@/lib/risk";
-import { loadConstraints, validateContribution, maxFillAmount, CODES } from "@/lib/escrow/constraints";
+// Pure helpers from validate.js — zero SDK dependency.  Off-chain pages import
+// these without ever evaluating @stellar/stellar-sdk.
+import { validateContribution, maxFillAmount, CODES } from "@/lib/escrow/validate";
 import { parseToStroops, remainingStroops, stroopsToDisplay } from "@/lib/stellar/amount";
 import { getDefaultStore } from "@/lib/stellar/txStore";
 import { useOnChainFund } from "@/lib/hooks/useOnChainFund";
 import { CONTRACT_ID, NETWORK } from "@/lib/config";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { rich, translateKnown } from "@/lib/i18n/rich";
+
+// loadConstraints depends on lib/stellar/rpc.js (which imports @stellar/stellar-sdk).
+// Import it lazily so the SDK never loads for off-chain invoice pages.
+let _constraintsModulePromise = null;
+function lazyLoadConstraints() {
+  if (!_constraintsModulePromise) {
+    _constraintsModulePromise = import("@/lib/escrow/constraints");
+  }
+  return _constraintsModulePromise;
+}
 
 const ESCROW_STATUSES = ["open", "funded", "settled", "withdrawn", "cancelled"];
 
@@ -121,7 +141,7 @@ const FALLBACK_WALLET = Object.freeze({
   openPicker: () => {},
 });
 
-export default function InvoiceDetail({ id, initialInvoice = null, loadConstraintsFn = loadConstraints }) {
+export default function InvoiceDetail({ id, initialInvoice = null, loadConstraintsFn = null }) {
   // With server-prefetched data (#1522) the first render is complete: no skeleton, no fetch.
   const [state, setState] = useState(() =>
     initialInvoice ? { loading: false, data: initialInvoice, offline: false } : { loading: true, data: null, offline: false },
@@ -197,7 +217,12 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     let alive = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Fetch escrow constraints on mount
     setRules({ loading: true, data: null, error: null });
-    loadConstraintsFn({})
+    // Use the injected loader when provided (tests); otherwise lazy-load the
+    // SDK-dependent constraints module so it never ships for off-chain pages.
+    const constraintsCall = loadConstraintsFn
+      ? Promise.resolve().then(() => loadConstraintsFn({}))
+      : lazyLoadConstraints().then((mod) => mod.loadConstraints({}));
+    constraintsCall
       .then((data) => alive && setRules({ loading: false, data, error: null }))
       .catch((err) => alive && setRules({ loading: false, data: null, error: err?.message || "read failed" }));
     return () => {
