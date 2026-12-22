@@ -651,6 +651,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
 
         <div style={{ marginTop: 20 }}>
           <YieldCalculator
+            invoiceId={inv.id}
             amount={amount}
             yieldBps={inv.yieldBps}
             dueDate={inv.dueDate}
