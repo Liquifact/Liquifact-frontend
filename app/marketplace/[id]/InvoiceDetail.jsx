@@ -260,6 +260,30 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     return () => { alive = false };
   }, [inv?.id]);
 
+  // Load governance data (version, pending admin/upgrade/fee schedule, etc.)
+  const [govState, setGovState] = useState(null);
+  const [govAlerts, setGovAlerts] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    const invitationId = inv?.id;
+    if (!invitationId) return () => { alive = false };
+    // Use the escrow contract from the invoice
+    const escrow = escrowFor(inv);
+    const contractId = escrow?.contractId;
+    if (!contractId) return () => { alive = false };
+    try {
+      const governance = loadGovernance({ contractId, call: simulateContractCall });
+      setGovState(governance);
+      // Compute alerts with approximate current time
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      setGovAlerts(governanceAlerts(governance, nowSeconds));
+    } catch (err) {
+      setGovState(null);
+      setGovAlerts([]);
+    }
+    return () => { alive = false };
+  }, [inv?.id]);
+
   // Status-level blockers (paused / legal hold / deadline / not open) apply
   // regardless of the typed amount; checked with a zero amount so amount
   // rules never mask them (status codes sort first in validateContribution).
@@ -747,6 +771,15 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                   ))}</div>
               )}
               ) : null}
+              {/* Warning banner for pending governance changes }}
+              {govAlerts.length > 0 && (
+                <div className="notice notice-warn" style={{ marginTop: 12, padding: 12, borderRadius: 4 }}>
+                  <strong>{t("governance.title")}:</strong> {govAlerts.map((a, i) => (
+                    <React.Fragment key={i}>
+                      {a.title}: {a.detail}
+                    </React.Fragment>
+                  ))}</div>
+              )}
             </div>
             {contractId && <FundersTable contractId={contractId} currency={inv.currency} />}
             {contractId && <div style={{ marginTop: 20 }}><DocumentVerifier contractId={contractId} /></div>}
