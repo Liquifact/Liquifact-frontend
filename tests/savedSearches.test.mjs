@@ -12,6 +12,7 @@ import {
   removeSearch,
   renameSearch,
   saveSearch,
+  setSearchAlerts,
 } from "../lib/savedSearches.js";
 import { DEFAULTS } from "../lib/marketplaceQuery.js";
 
@@ -63,7 +64,7 @@ describe("save / list", () => {
     assert.equal(stored.items.length, 1);
 
     const list = listSavedSearches({ storage });
-    assert.deepEqual(list, [{ id: res.item.id, name: "Open USDC", query: "status=open&currency=USDC", createdAt: 1000 }]);
+    assert.deepEqual(list, [{ id: res.item.id, name: "Open USDC", query: "status=open&currency=USDC", createdAt: 1000, alerts: false }]);
   });
 
   test("rejects empty names", () => {
@@ -169,6 +170,22 @@ describe("corrupt storage is ignored safely", () => {
     assert.equal(saveSearch("Fresh", "status=open", { storage }).ok, true);
     assert.equal(JSON.parse(storage.raw()).items.length, 1);
   });
+
+  test("migrates version-1 searches with alerts disabled", () => {
+    const storage = withRaw(JSON.stringify({
+      version: 1,
+      items: [{ id: "legacy", name: "Legacy", query: "status=open", createdAt: 5 }],
+    }));
+    assert.deepEqual(listSavedSearches({ storage }), [{
+      id: "legacy",
+      name: "Legacy",
+      query: "status=open",
+      createdAt: 5,
+      alerts: false,
+    }]);
+    assert.equal(JSON.parse(storage.raw()).version, STORE_VERSION);
+    assert.equal(JSON.parse(storage.raw()).items[0].alerts, false);
+  });
 });
 
 describe("remove / rename", () => {
@@ -193,5 +210,15 @@ describe("remove / rename", () => {
     assert.equal(renameSearch(a.id, " ", { storage }).error, ERRORS.EMPTY_NAME);
     assert.equal(renameSearch("missing", "Z", { storage }).error, ERRORS.NOT_FOUND);
     assert.deepEqual(listSavedSearches({ storage }).map((i) => i.name), ["alpha", "B"]);
+  });
+
+  test("persists alert toggles and leaves other saved-search fields unchanged", () => {
+    const storage = memoryStorage();
+    const original = saveSearch("A", "status=open", { storage }).item;
+    const enabled = setSearchAlerts(original.id, true, { storage });
+    assert.equal(enabled.ok, true);
+    assert.deepEqual(listSavedSearches({ storage })[0], { ...original, alerts: true });
+    assert.equal(setSearchAlerts(original.id, false, { storage }).item.alerts, false);
+    assert.equal(setSearchAlerts("missing", true, { storage }).error, ERRORS.NOT_FOUND);
   });
 });
