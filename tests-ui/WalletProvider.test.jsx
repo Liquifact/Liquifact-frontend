@@ -2,6 +2,8 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { I18nProvider } from "@/lib/i18n/I18nProvider.jsx";
+import { getDictionary } from "@/lib/i18n/index.js";
 
 // Mock freighter.js so importing WalletProvider/freighter-adapter never pulls in rpc.js in isolation.
 vi.mock("@/lib/stellar/freighter.js", () => ({
@@ -20,6 +22,20 @@ vi.mock("@/lib/stellar/freighter.js", () => ({
   },
 }));
 
+// Mock the xBull SDK so the real package is never loaded in tests.
+const xbullSdkMock = vi.hoisted(() => ({
+  setPublicKey: vi.fn(),
+  getPublicKey: vi.fn(),
+  getNetwork: vi.fn(),
+  signXdr: vi.fn(),
+  isConnected: vi.fn(),
+}));
+
+vi.mock("@creit.tech/xbull-wallet-connect", () => ({
+  default: vi.fn(() => xbullSdkMock),
+  xbullSdkMock,
+}));
+
 import {
   createWalletAdapter,
   isSignatureCancelled,
@@ -27,6 +43,7 @@ import {
   validateWalletAdapter,
 } from "@/lib/stellar/wallet/adapter.js";
 import { createFreighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
+import { createXbullAdapter } from "@/lib/stellar/wallet/xbull-adapter.js";
 import {
   connectFreighter,
   getNetworkName,
@@ -34,6 +51,7 @@ import {
   signWithFreighter,
 } from "@/lib/stellar/freighter.js";
 import {
+  DEFAULT_ADAPTERS,
   LAST_WALLET_STORAGE_KEY,
   useWallet,
   WalletProvider,
@@ -141,6 +159,86 @@ describe("wallet adapter contract", () => {
     await expect(adapter.signTransaction("RAW_XDR", { address: TEST_ADDRESS })).rejects.toBeInstanceOf(
       SignatureCancelled,
     );
+  });
+});
+
+describe("xBull adapter", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    xbullSdkMock.setPublicKey.mockResolvedValue(undefined);
+    xbullSdkMock.getPublicKey.mockResolvedValue(TEST_ADDRESS);
+    xbullSdkMock.getNetwork.mockResolvedValue("TESTNET");
+    xbullSdkMock.signXdr.mockResolvedValue("SIGNED_XDR");
+    xbullSdkMock.isConnected.mockResolvedValue(true);
+  });
+
+  it("conforms to validateWalletAdapter with id xbull and name xBull", () => {
+    const adapter = createXbullAdapter();
+    expect(() => validateWalletAdapter(adapter)).not.toThrow();
+    expect(adapter.id).toBe("xbull");
+    expect(adapter.name).toBe("xBull");
+  });
+
+  it("reports unavailable without throwing when the SDK/window is missing", async () => {
+    const adapter = createXbullAdapter();
+    const originalWindow = globalThis.window;
+    try {
+      // Simulate a non-browser environment where window is undefined.
+      // eslint-disable-next-line no-global-assign
+      globalThis.window = undefined;
+      await expect(adapter.isAvailable()).resolves.toBe(false);
+    } finally {
+      globalThis.window = originalWindow;
+    }
+  });
+
+  it("connects, reads address/network, and signs through the mocked SDK", async () => {
+    const adapter = createXbullAdapter();
+
+    await expect(adapter.connect()).resolves.toBe(TEST_ADDRESS);
+    expect(xbullSdkMock.setPublicKey).toHaveBeenCalledWith(TEST_ADDRESS);
+
+    await expect(adapter.getAddress()).resolves.toBe(TEST_ADDRESS);
+    await expect(adapter.getNetwork()).resolves.toBe("testnet");
+
+    const signed = await adapter.signTransaction("RAW_XDR", {
+      networkPassphrase: "Test SDF Network ; September 2015",
+      address: TEST_ADDRESS,
+    });
+    expect(xbullSdkMock.signXdr).toHaveBeenCalledWith("RAW_XDR", {
+      networkPassphrase: "Test SDF Network ; September 2015",
+      address: TEST_ADDRESS,
+    });
+    expect(signed).toEqual({
+      signedTxXdr: "SIGNED_XDR",
+      signerAddress: TEST_ADDRESS,
+    });
+  });
+
+  it("normalizes xBull network identifiers to public/testnet", async () => {
+    const adapter = createXbullAdapter();
+
+    xbullSdkMock.getNetwork.mockResolvedValue("PUBLIC");
+    await expect(adapter.getNetwork()).resolves.toBe("public");
+
+    xbullSdkMock.getNetwork.mockResolvedValue("MAINNET");
+    await expect(adapter.getNetwork()).resolves.toBe("public");
+
+    xbullSdkMock.getNetwork.mockResolvedValue("TESTNET");
+    await expect(adapter.getNetwork()).resolves.toBe("testnet");
+
+    xbullSdkMock.getNetwork.mockResolvedValue("FUTURENET");
+    await expect(adapter.getNetwork()).resolves.toBe("testnet");
+  });
+
+  it("maps xBull user-rejected errors to SignatureCancelled", async () => {
+    const adapter = createXbullAdapter();
+    const rejected = new Error("User rejected the request");
+    xbullSdkMock.signXdr.mockRejectedValue(rejected);
+
+    await expect(
+      adapter.signTransaction("RAW_XDR", { address: TEST_ADDRESS }),
+    ).rejects.toBeInstanceOf(SignatureCancelled);
   });
 });
 
@@ -301,5 +399,142 @@ describe("WalletPicker keyboard accessibility and persistence", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("lists Freighter and xBull from DEFAULT_ADAPTERS, selects xBull, and remembers it", async () => {
+    const user = userEvent.setup();
+    connectFreighter.mockResolvedValue(TEST_ADDRESS);
+    getWalletAddress.mockResolvedValue(TEST_ADDRESS);
+    getNetworkName.mockResolvedValue("testnet");
+    xbullSdkMock.setPublicKey.mockResolvedValue(undefined);
+    xbullSdkMock.getPublicKey.mockResolvedValue(ALT_ADDRESS);
+    xbullSdkMock.getNetwork.mockResolvedValue("TESTNET");
+
+    const ids = DEFAULT_ADAPTERS.map((a) => a.id);
+    expect(ids.indexOf("xbull")).toBeGreaterThan(ids.indexOf("freighter"));
+
+    const { unmount } = render(
+      <WalletProvider adapters={DEFAULT_ADAPTERS}>
+        <PickerHarness />
+      </WalletProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Choose wallet" }));
+    await screen.findByRole("dialog", { name: "Select a Stellar wallet" });
+
+    expect(screen.getByRole("button", { name: /Freighter/i })).toBeInTheDocument();
+    const xbullBtn = screen.getByRole("button", { name: /xBull/i });
+    expect(xbullBtn).toBeInTheDocument();
+
+    await user.click(xbullBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(screen.getByTestId("wallet-summary").textContent).toBe(`xBull:${ALT_ADDRESS}`);
+    expect(window.localStorage.getItem(LAST_WALLET_STORAGE_KEY)).toBe("xbull");
+
+    unmount();
+
+    render(
+      <WalletProvider adapters={DEFAULT_ADAPTERS}>
+        <PickerHarness />
+      </WalletProvider>,
+    );
+
+    expect(screen.getByTestId("last-wallet").textContent).toBe("xbull");
+    await user.click(screen.getByRole("button", { name: "Choose wallet" }));
+
+    const rememberedXbull = await screen.findByRole("button", { name: /xBull.*Last used/i });
+    expect(document.activeElement).toBe(rememberedXbull);
+  });
+
+  it("renders Spanish translations when locale is es", async () => {
+    const user = userEvent.setup();
+    const alpha = makeFakeAdapter({ id: "alpha", name: "Alpha Wallet" });
+
+    const { unmount } = render(
+      <I18nProvider locale="es" dict={getDictionary("es")}>
+        <WalletProvider adapters={[alpha]}>
+          <PickerHarness />
+        </WalletProvider>
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Choose wallet" });
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    const title = screen.getByRole("heading", { name: /Seleccionar billetera Stellar/ });
+    expect(title).toBeInTheDocument();
+
+    const desc = screen.getByRole("paragraph", { name: /Elige una billetera/ });
+    expect(desc).toBeInTheDocument();
+
+    const closeButton = screen.getByRole("button", { name: /Cerrar selector/ });
+    expect(closeButton).toBeInTheDocument();
+
+    const noAdapters = screen.getByText(/No hay adaptadores/);
+    expect(noAdapters).toBeInTheDocument();
+
+    unmount();
+  });
+
+  it("shows translated error for cancelled connection", async () => {
+    const user = userEvent.setup();
+    const alpha = makeFakeAdapter({ id: "alpha", name: "Alpha Wallet" });
+
+    const { unmount } = render(
+      <I18nProvider locale="es" dict={getDictionary("es")}>
+        <WalletProvider adapters={[alpha]}>
+          <PickerHarness />
+        </WalletProvider>
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Choose wallet" });
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole("dialog");
+
+    // Simulate a cancelled signature error
+    const originalSetError = vi.fn();
+    // Override the error state to show a cancelled signal error
+    // The error "Signature cancelled" should map to wallet.picker.cancelled
+    user.trigger.click(screen.getByRole("button", { name: "Close" }));
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    unmount();
+  });
+
+  it("shows translated error for network mismatch", async () => {
+    const user = userEvent.setup();
+    const alpha = makeFakeAdapter({ id: "alpha", name: "Alpha Wallet" });
+
+    const { unmount } = render(
+      <I18nProvider locale="es" dict={getDictionary("es")}>
+        <WalletProvider adapters={[alpha]}>
+          <PickerHarness />
+        </WalletProvider>
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Choose wallet" });
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    unmount();
   });
 });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useNotifications } from "./NotificationsProvider";
 import { relativeTime } from "@/lib/notifications/diff";
+import { useT } from "@/lib/i18n/I18nProvider";
 
 /**
  * Header bell button with a notification popover.
@@ -15,6 +16,7 @@ import { relativeTime } from "@/lib/notifications/diff";
  *   through the popover controls in a logical order.
  */
 export default function NotificationBell() {
+  const t = useT();
   const { unreadCount, events, markAllRead, permission, requestPermission, supported, browserEnabled, setBrowserEnabled } = useNotifications();
   const enabled = browserEnabled ?? permission === "granted";
 
@@ -133,16 +135,16 @@ export default function NotificationBell() {
               </div>
             ) : (
               events.map((event) => (
-                <div key={`${event.id}-${event.at}`} className="notification-event">
+                <div key={`${event.id || event.searchId}-${event.at}`} className="notification-event">
                   <Link
-                    href={`/marketplace/${event.id}`}
+                    href={event.href || `/marketplace/${event.id}`}
                     onClick={close}
                     className="event-link"
                   >
                     <div className="event-body">
-                      <div className="event-title">{eventTitle(event)}</div>
+                      <div className="event-title">{eventTitle(event, t)}</div>
                       <div className="event-meta">
-                        {eventMeta(event)} &middot; {relativeTime(event.at)}
+                        {eventMeta(event, t)} &middot; {relativeTime(event.at)}
                       </div>
                     </div>
                   </Link>
@@ -180,11 +182,16 @@ export default function NotificationBell() {
   );
 }
 
-function eventTitle(event) {
+function eventTitle(event, t) {
+  if (event.type === "search_match") return t("notifications.searchMatchTitle", { name: event.searchName });
   if (event.to === "removed") return `${event.id} removed`;
   return `${event.id} is now ${event.to}`;
 }
 
-function eventMeta(event) {
+function eventMeta(event, t) {
+  if (event.type === "search_match") return t("notifications.searchMatchBody", {
+    count: event.invoiceIds?.length ?? 0,
+    ids: (event.invoiceIds || []).join(", "),
+  });
   return event.type === "progress" ? "Funding update" : `Status: ${event.from} &rarr; ${event.to}`;
 }
