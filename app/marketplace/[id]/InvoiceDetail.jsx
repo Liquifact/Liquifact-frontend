@@ -37,7 +37,7 @@ import { getDefaultStore } from "@/lib/stellar/txStore";
 import { useOnChainFund } from "@/lib/hooks/useOnChainFund";
 import { NETWORK } from "@/lib/config";
 import { CONTRACT_ID, NETWORK, explorerTxUrl } from "@/lib/config";
-import { useT } from "@/lib/i18n/I18nProvider";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { rich, translateKnown } from "@/lib/i18n/rich";
 
 const ESCROW_STATUSES = ["open", "funded", "settled", "withdrawn", "cancelled"];
@@ -50,7 +50,7 @@ function onChainRemaining(inv) {
   }
 }
 
-function contributionErrorText(t, error, remaining, currency) {
+function contributionErrorText(t, error, remaining, currency, locale) {
   switch (error) {
     case "REQUIRED":
       return t("invoice.error.required");
@@ -61,7 +61,7 @@ function contributionErrorText(t, error, remaining, currency) {
     case "TOO_MANY_DECIMALS":
       return t("invoice.error.tooManyDecimals");
     case "EXCEEDS_REMAINING":
-      return t("invoice.error.exceedsRemaining", { amount: formatAmount(remaining, currency) });
+      return t("invoice.error.exceedsRemaining", { amount: formatAmount(remaining, currency, locale) });
     case "NOT_OPEN":
       return t("invoice.error.notOpen");
     default:
@@ -133,6 +133,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     initialInvoice ? { loading: false, data: initialInvoice, offline: false } : { loading: true, data: null, offline: false },
   );
   const t = useT();
+  const locale = useLocale();
   const [medians, setMedians] = useState(null);
   const [amount, setAmount] = useState("");
   const [msg, setMsg] = useState(null);
@@ -331,7 +332,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     // API invoices: reject amounts above the remaining capacity or on closed invoices (#1396).
     const check = checkApiContribution(amount, inv);
     if (!check.ok) {
-      setMsg({ kind: "err", text: contributionErrorText(t, check.error, remaining, inv.currency) });
+      setMsg({ kind: "err", text: contributionErrorText(t, check.error, remaining, inv.currency, locale) });
       return;
     }
     // Exact decimal validation (no float coercion); unknown currencies fall back to a numeric check.
@@ -359,8 +360,8 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
       const credited = creditedAmount(before, data);
       const partial = credited > 0 && credited < n;
       const text = partial
-        ? t("invoice.partialRecorded", { amount: formatAmount(credited, data.currency) })
-        : t("invoice.contributionRecorded", { amount: formatAmount(credited > 0 ? credited : n, data.currency) });
+        ? t("invoice.partialRecorded", { amount: formatAmount(credited, data.currency, locale) })
+        : t("invoice.contributionRecorded", { amount: formatAmount(credited > 0 ? credited : n, data.currency, locale) });
       // Fund results are announced as toasts when the app shell provides them (#1399).
       if (toast) toast.push({ kind: partial ? "warning" : "success", title: t("invoice.toast.recorded"), description: text });
       else setMsg({ kind: partial ? "warn" : "ok", text });
@@ -456,20 +457,20 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
           <div className="card">
             <h3>{t("invoice.terms")}</h3>
             <div className="kv" style={{ marginTop: 12 }}>
-              <div><span className="k">{t("invoice.faceValue")}</span>{formatAmount(inv.amount, inv.currency)}</div>
-              <div><span className="k">{t("invoice.investorYield")}</span>{bpsToPercent(inv.yieldBps)}</div>
+              <div><span className="k">{t("invoice.faceValue")}</span>{formatAmount(inv.amount, inv.currency, locale)}</div>
+              <div><span className="k">{t("invoice.investorYield")}</span>{bpsToPercent(inv.yieldBps, locale)}</div>
               <div>
                 <span className="k">{t("invoice.dueDate")}</span>
                 <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                  {formatDate(inv.dueDate)} <DueStatusBadge invoice={inv} />
+                  {formatDate(inv.dueDate, locale)} <DueStatusBadge invoice={inv} />
                 </span>
               </div>
-              <div><span className="k">{t("invoice.remaining")}</span>{formatAmount(remaining, inv.currency)}</div>
+              <div><span className="k">{t("invoice.remaining")}</span>{formatAmount(remaining, inv.currency, locale)}</div>
               {inv.smeAddress && <div style={{ gridColumn: "1 / -1" }}><span className="k">{t("invoice.smeWallet")}</span><span className="mono">{shortAddress(inv.smeAddress, 8)}</span></div>}
             </div>
             <div style={{ marginTop: 18 }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9rem" }} className="muted">
-                <span>{t("invoice.funded")}</span><span>{formatAmount(inv.fundedAmount, inv.currency)} · {pct}%</span>
+                <span>{t("invoice.funded")}</span><span>{formatAmount(inv.fundedAmount, inv.currency, locale)} · {pct}%</span>
               </div>
               <div style={{ marginTop: 6 }}>
                 <FundingProgress funded={inv.fundedAmount} target={inv.amount} currency={inv.currency} size="md" />

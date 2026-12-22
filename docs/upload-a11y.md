@@ -43,7 +43,7 @@ screen readers and automation.
 | Error | `role="alert"`, `aria-live="assertive"` | Invalid type, extension, size, empty file, signature mismatch, read failure, hashing failure |
 
 Error messages come from the `upload.error.*` dictionary keys, so they are localized in
-both English and Spanish.
+English, Spanish and Brazilian Portuguese.
 
 ### Metadata and remove action
 

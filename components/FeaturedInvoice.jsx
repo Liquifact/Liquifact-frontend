@@ -5,6 +5,7 @@ import { DEMO_INVOICES } from "@/lib/demo";
 import { pickFeatured } from "@/lib/featured";
 import { bpsToPercent, formatAmount, formatDate } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { DEFAULT_LOCALE } from "@/lib/i18n";
 
 const FETCH_TIMEOUT_MS = 3000;
 
@@ -39,6 +40,7 @@ export function FeaturedInvoiceSkeleton() {
 
 /** Server component: live featured listing in the hero, demo data as fallback. */
 // eslint-disable-next-line react-hooks/purity -- Server component default fallback timestamp
+export default async function FeaturedInvoice({ now = Date.now(), loadInvoices = fetchOpenInvoices, locale = DEFAULT_LOCALE } = {}) {
 export default async function FeaturedInvoice({
   dict,
   locale = "en",
@@ -59,6 +61,9 @@ export default async function FeaturedInvoice({
     >
       <div className="eyebrow" style={{ color: "var(--on-hero-eyebrow)" }}>{label}</div>
       <h3 style={{ margin: "6px 0 14px" }}>{invoice.id} · {invoice.sme}</h3>
+      <div className="row"><span className="k">Face value</span><span>{formatAmount(invoice.amount, invoice.currency, locale)}</span></div>
+      <div className="row"><span className="k">Investor yield</span><span>{bpsToPercent(invoice.yieldBps, locale)}</span></div>
+      <div className="row"><span className="k">Due</span><span>{formatDate(invoice.dueDate, locale)}</span></div>
       <div className="row"><span className="k">{t(dict, "invoice.faceValue", { locale })}</span><span>{formatAmount(invoice.amount, invoice.currency, locale)}</span></div>
       <div className="row"><span className="k">{t(dict, "invoice.investorYield", { locale })}</span><span>{bpsToPercent(invoice.yieldBps, locale)}</span></div>
       <div className="row"><span className="k">{t(dict, "invoice.due", { locale })}</span><span>{formatDate(invoice.dueDate, locale)}</span></div>

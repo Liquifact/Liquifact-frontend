@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import { buildTimeline, formatRelative } from "@/lib/timeline";
 import { formatDate } from "@/lib/format";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 
 /** ─── Style helpers (classes live in app/globals.css) ─────────────────────── */
 
@@ -105,6 +106,7 @@ function StepIcon({ state, index }) {
 export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
   const locale = useLocale();
   const t = useT();
+  const locale = useLocale();
   // Hydration guard: render static UTC dates on first pass, then hydrate with
   // relative text on the client after mount.
   const [hydrated, setHydrated] = useState(false);

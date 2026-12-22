@@ -4,11 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { getHealth, listInvoices } from "@/lib/api";
 import { computeStats, primaryCurrency } from "@/lib/stats";
 import { bpsToPercent, formatAmount } from "@/lib/format";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 
 export default function LiveStats() {
   const locale = useLocale();
   const t = useT();
+  const locale = useLocale();
   const [stats, setStats] = useState(null);
   const [offline, setOffline] = useState(null); // null until first fetch settles
   const [health, setHealth] = useState(null); // null = checking, true/false after
@@ -106,6 +108,7 @@ export default function LiveStats() {
           <div className="stat-label">{labels.faceValue}</div>
           {codes.length > 0 && (
             <p className="muted" style={{ margin: "6px 0 0", fontSize: "0.8rem" }}>
+              {codes.map((code) => formatAmount(stats.byCurrency[code].funded, code, locale)).join(" · ")}
               {t("home.stats.funded")}{" "}
               {codes.map((code) => formatAmount(stats.byCurrency[code].funded, code, locale)).join(" · ")}
             </p>

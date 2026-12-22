@@ -21,7 +21,7 @@ import { bpsToPercent } from "@/lib/format";
 import { useT } from "@/lib/i18n/I18nProvider";
 import * as money from "@/lib/money";
 import { annualizedRate, daysToDue, expectedPayout } from "@/lib/yield";
-
+import { useLocale } from "@/lib/i18n/I18nProvider";
 const DEBOUNCE_MS = 300;
 const QUOTE_ERROR_CODES = new Set([
   "INVALID_AMOUNT",
@@ -30,11 +30,6 @@ const QUOTE_ERROR_CODES = new Set([
   "INVOICE_NOT_OPEN",
 ]);
 
-const percentFormatter = new Intl.NumberFormat("en-US", {
-  style: "percent",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 function project({ value, currency, yieldBps, days, performanceFeeBps }) {
   const trimmed = value.trim();
@@ -79,6 +74,12 @@ function parseServerQuote(res, { currency, fallbackDays }) {
   };
 }
 
+  const locale = useLocale();
+  const percentFormatter = new Intl.NumberFormat(locale, {
+    style: "percent",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 export default function YieldCalculator({ invoiceId, amount = "", yieldBps, dueDate, currency = "USDC", nowMs }) {
   const t = useT();
 export default function YieldCalculator({ amount = "", yieldBps, dueDate, currency = "USDC", fees = null, feeError = null, nowMs }) {
@@ -162,7 +163,7 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
             aria-describedby={hintId}
           />
           <span className="hint" id={hintId}>
-            Yield {bpsToPercent(yieldBps)} at maturity.
+            Yield {bpsToPercent(yieldBps, locale)} at maturity.
           </span>
         </div>
       </div>
@@ -185,6 +186,7 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
               </p>
             )}
             <div className="kv">
+                {money.format(result.payout, currency, { maxFractionDigits: 7, locale })}
                 {money.format(activeResult.payout, currency, { maxFractionDigits: 7 })}
               {result.net !== null ? (
                 <>
@@ -209,6 +211,7 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
               )}
               <div>
                 <span className="k">Profit</span>
+                {money.format(result.profit, currency, { maxFractionDigits: 7, locale })}
                 {money.format(activeResult.profit, currency, { maxFractionDigits: 7 })}
               </div>
               <div>

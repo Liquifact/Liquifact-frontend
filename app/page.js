@@ -55,6 +55,7 @@ export default async function Home() {
             </div>
           </div>
           <Suspense fallback={<FeaturedInvoiceSkeleton />}>
+            <FeaturedInvoice locale={locale} />
             <FeaturedInvoice dict={dict} locale={locale} />
           </Suspense>
         </div>
