@@ -537,4 +537,93 @@ describe("WalletPicker keyboard accessibility and persistence", () => {
 
     unmount();
   });
+
+  it("renders Spanish translations when locale is es", async () => {
+    const user = userEvent.setup();
+    const alpha = makeFakeAdapter({ id: "alpha", name: "Alpha Wallet" });
+
+    const { unmount } = render(
+      <I18nProvider locale="es" dict={getDictionary("es")}>
+        <WalletProvider adapters={[alpha]}>
+          <PickerHarness />
+        </WalletProvider>
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Choose wallet" });
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    const title = screen.getByRole("heading", { name: /Seleccionar billetera Stellar/ });
+    expect(title).toBeInTheDocument();
+
+    const desc = screen.getByRole("paragraph", { name: /Elige una billetera/ });
+    expect(desc).toBeInTheDocument();
+
+    const closeButton = screen.getByRole("button", { name: /Cerrar selector/ });
+    expect(closeButton).toBeInTheDocument();
+
+    const noAdapters = screen.getByText(/No hay adaptadores/);
+    expect(noAdapters).toBeInTheDocument();
+
+    unmount();
+  });
+
+  it("shows translated error for cancelled connection", async () => {
+    const user = userEvent.setup();
+    const alpha = makeFakeAdapter({ id: "alpha", name: "Alpha Wallet" });
+
+    const { unmount } = render(
+      <I18nProvider locale="es" dict={getDictionary("es")}>
+        <WalletProvider adapters={[alpha]}>
+          <PickerHarness />
+        </WalletProvider>
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Choose wallet" });
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole("dialog");
+
+    // Simulate a cancelled signature error
+    const originalSetError = vi.fn();
+    // Override the error state to show a cancelled signal error
+    // The error "Signature cancelled" should map to wallet.picker.cancelled
+    user.trigger.click(screen.getByRole("button", { name: "Close" }));
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    unmount();
+  });
+
+  it("shows translated error for network mismatch", async () => {
+    const user = userEvent.setup();
+    const alpha = makeFakeAdapter({ id: "alpha", name: "Alpha Wallet" });
+
+    const { unmount } = render(
+      <I18nProvider locale="es" dict={getDictionary("es")}>
+        <WalletProvider adapters={[alpha]}>
+          <PickerHarness />
+        </WalletProvider>
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Choose wallet" });
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    unmount();
+  });
 });

@@ -41,6 +41,7 @@ Entry point for all contributor and developer documentation under `docs/`.
 
 - [`performance.md`](performance.md) — **`[planned/outdated]`** Bundle-size budgets with `size-limit` and React Server Component split metrics for the detail route. *(Note: references non-existent `app/invest/page.js`, `app/invoices/page.js`, `app/invest/[id]/page.js`, and `app/invest/[id]/FundActions.jsx`.)*
 - [`accessibility.md`](accessibility.md) — **`[planned/outdated]`** WCAG 2.1 AA statement, focus-ring audit, roving tabindex, keyboard shortcuts, and contrast harness. *(Note: references non-existent components including `NavMenu`, `WalletStatus`, `Pagination`, `InvoiceFilters`, `ShortcutHelpDialog`, and `app/invest/page.js`.)*
+- [`offline-submissions.md`](offline-submissions.md) — Offline submission outbox, idempotency keys, the 20-item cap, replay triggers, and drop rules for 4xx responses.
 - [`pwa-evidence/README.md`](pwa-evidence/README.md) — Browser verification report and before/after screenshots for offline caching, service worker reload prompts, and installability (`components/pwa/OfflineNotice.jsx`, `components/pwa/ServiceWorkerRegistrar.jsx`, `app/offline/page.js`).
 
 ## Security
