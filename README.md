@@ -61,6 +61,8 @@ npm run build
 `tests/*.ui.test.*`. `npm run build` runs `scripts/prepare-pwa.mjs` before the
 Next.js production build.
 
+The i18n check also parses app/, components/, and lib/ source files for literal translation calls and template prefixes. Missing English keys produce file:line errors. Dynamic variables are not resolved; template prefixes only verify that at least one English key belongs to that family. Comments and string contents are ignored. The existing TypeScript development dependency supplies the parser.
+
 ## Project layout
 
 - `app/` — Next.js App Router pages and route handlers.

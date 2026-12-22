@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { collectUsedKeys, missingUsedKeys, sourceFiles } from "./i18n-used-keys.mjs";
 import en from "../lib/i18n/dictionaries/en.js";
 import es from "../lib/i18n/dictionaries/es.js";
 import { comparePlaceholders } from "./i18n-placeholders.mjs";
@@ -24,6 +26,12 @@ if (!placeholderCheck.ok) {
   for (const error of placeholderCheck.errors) {
     console.error(error);
   }
+}
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+for (const item of missingUsedKeys(collectUsedKeys(sourceFiles(root)), en)) {
+  failed = true;
+  console.error(`[check-i18n] ${item.file}:${item.line}: missing English ${item.prefix ? "key prefix" : "key"} "${item.key}"`);
 }
 
 if (failed) process.exit(1);
