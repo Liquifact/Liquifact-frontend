@@ -33,7 +33,6 @@ const STALE_DOCS = [
   "issue-334-flow-diagram.md",
   "marketplace-api.md",
   "marketplace-data-flow.md",
-  "marketplace.md",
   "performance.md",
   "settings-api.md",
   "settings-data-flow.md",
