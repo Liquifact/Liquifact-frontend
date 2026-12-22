@@ -62,12 +62,22 @@ const listInvoicesMock = vi.fn(() =>
   Promise.resolve({ data: MOCK_INVOICES, offline: false }),
 );
 
+const getAccountStateMock = vi.fn(() =>
+  Promise.resolve({ exists: true, xlmBalance: 100, trustlines: [] }),
+);
+
 vi.mock("../lib/api.js", () => ({
   listInvoices: (...args) => listInvoicesMock(...args),
 }));
 
+vi.mock("../lib/stellar/horizon.js", () => ({
+  getAccountState: (...args) => getAccountStateMock(...args),
+}));
+
 // Import after mocks are registered
 const { default: Marketplace } = await import("../app/marketplace/Marketplace.jsx");
+const { WalletProvider } = await import("../components/wallet/WalletProvider.jsx");
+const { createWalletAdapter } = await import("../lib/stellar/wallet/adapter.js");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -103,6 +113,8 @@ beforeEach(() => {
   window.localStorage.removeItem("liquifact-marketplace-view");
   listInvoicesMock.mockClear();
   listInvoicesMock.mockResolvedValue({ data: MOCK_INVOICES, offline: false });
+  getAccountStateMock.mockClear();
+  getAccountStateMock.mockResolvedValue({ exists: true, xlmBalance: 100, trustlines: [] });
 });
 
 // ---------------------------------------------------------------------------
@@ -514,5 +526,66 @@ describe("Marketplace saved searches", () => {
     await user.keyboard("{Enter}");
     expect(pushLog.at(-1)).toBe("/marketplace?status=open");
     expect(trigger).toHaveFocus();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Wallet context integration (non-Freighter adapter)
+// ---------------------------------------------------------------------------
+
+describe("Marketplace wallet context", () => {
+  const TEST_PUBKEY = "GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37";
+
+  it("does not show unfunded notice when a non-Freighter wallet is on the wrong network", async () => {
+    getAccountStateMock.mockResolvedValue({ exists: false, xlmBalance: 0, trustlines: [] });
+    const fakeAdapter = createWalletAdapter({
+      id: "albedo",
+      name: "Albedo",
+      isAvailable: async () => true,
+      connect: async () => TEST_PUBKEY,
+      getAddress: async () => TEST_PUBKEY,
+      getNetwork: async () => "mainnet",
+      signTransaction: async () => ({ signedTxXdr: "" }),
+    });
+
+    render(
+      <WalletProvider adapters={[fakeAdapter]} renderPicker={false}>
+        <Suspense fallback={<div>Loading…</div>}>
+          <Marketplace />
+        </Suspense>
+      </WalletProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("Acme Components")).toBeInTheDocument());
+    expect(getAccountStateMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: /get started/i })).not.toBeInTheDocument();
+  });
+
+  it("shows unfunded notice when a non-Freighter wallet is on the configured network with an unfunded account", async () => {
+    getAccountStateMock.mockResolvedValue({ exists: false, xlmBalance: 0, trustlines: [] });
+    const fakeAdapter = createWalletAdapter({
+      id: "albedo",
+      name: "Albedo",
+      isAvailable: async () => true,
+      connect: async () => TEST_PUBKEY,
+      getAddress: async () => TEST_PUBKEY,
+      getNetwork: async () => "testnet",
+      signTransaction: async () => ({ signedTxXdr: "" }),
+    });
+
+    render(
+      <WalletProvider adapters={[fakeAdapter]} renderPicker={false}>
+        <Suspense fallback={<div>Loading…</div>}>
+          <Marketplace />
+        </Suspense>
+      </WalletProvider>,
+    );
+
+    await waitFor(() =>
+      expect(getAccountStateMock).toHaveBeenCalledWith(TEST_PUBKEY, "testnet"),
+    );
+    expect(
+      await screen.findByText(/doesn't exist on the ledger yet/i),
+    ).toBeInTheDocument();
   });
 });
