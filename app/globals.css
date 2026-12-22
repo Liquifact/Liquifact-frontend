@@ -546,6 +546,21 @@ pre { background: var(--code-bg); color: var(--code-fg); padding: 16px; border-r
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } .progress > span, * { transition: none !important; } }
 
+/* Market insights */
+.insights-page { padding-bottom: 32px; }
+.insights-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.insights-panel { min-width: 0; }
+.insights-panel h2 { margin-top: 0; }
+.insights-chart { margin: 20px 0 8px; }
+.insights-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.insights-axis { stroke: var(--border); stroke-width: 1; }
+.insights-axis-label { fill: var(--muted); font-size: 11px; }
+.insights-value { fill: var(--fg); font-size: 12px; }
+.insights-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0; list-style: none; font-size: 0.85rem; }
+.insights-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.insights-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+@media (max-width: 760px) { .insights-grid { grid-template-columns: 1fr; } }
+
 /* On-chain funding: scoped contrast, focus and narrow-screen layout. */
 .invoice-detail .invoice-head { flex-wrap: wrap; }
 .funding-card { min-width: 0; }
@@ -556,6 +571,19 @@ pre { background: var(--code-bg); color: var(--code-fg); padding: 16px; border-r
 .funding-card .funding-status:not(:empty) { margin-top: 14px; }
 .funding-card .tx-hash { display: block; overflow-wrap: anywhere; }
 .funding-card .field input { min-width: 0; }
+/* ── PositionCard ───────────────────────────────────────────────────────── */
+.position-card {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 20px;
+}
+.position-card-heading {
+  font-size: 1rem;
+  margin: 0 0 10px;
+  color: var(--fg);
+}
+.position-card-grid { margin-top: 0; }
+
 /* ── ExitPanel ──────────────────────────────────────────────────────────── */
 .exit-panel {
   border-top: 1px solid var(--border);
@@ -770,3 +798,48 @@ pre { background: var(--code-bg); color: var(--code-fg); padding: 16px; border-r
 .compare-cell-best { background: color-mix(in srgb, var(--ok) 8%, transparent); }
 .compare-best-badge { display: inline-block; margin-left: 8px; padding: 2px 7px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); vertical-align: middle; }
 .compare-risk-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* Yearly investor statement & print stylesheet */
+.statement-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.statement-year-field { display: flex; flex-direction: column; gap: 4px; }
+.statement-year-field label { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.statement-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.statement-summary-grid { list-style: none; padding: 0; margin: 0 0 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.statement-summary-row { display: flex; justify-content: space-between; gap: 12px; font-size: 0.9rem; margin-top: 6px; }
+.statement-summary-net { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; font-weight: 700; }
+
+@media print {
+  header,
+  nav,
+  footer,
+  .site-header,
+  .site-footer,
+  .skip-link,
+  .toaster,
+  .no-print,
+  button,
+  .btn {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .card,
+  .table-wrap {
+    box-shadow: none !important;
+    border-color: #cccccc !important;
+    break-inside: avoid;
+  }
+
+  .section {
+    padding: 0 !important;
+  }
+
+  .container {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+}
