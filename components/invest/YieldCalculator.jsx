@@ -6,11 +6,12 @@
  * touch the funding form itself.
  *
  * Props:
- *   amount    string  - current fund-form amount ("" when empty)
- *   yieldBps  number  - invoice yield in basis points
- *   dueDate   string  - invoice due date (ISO date)
- *   currency  string  - invoice currency (defaults to USDC)
- *   nowMs     number  - optional clock override for tests
+ *   amount       string  - current fund-form amount ("" when empty)
+ *   yieldBps     number  - invoice base yield in basis points
+ *   tierYieldBps number  - optional: chosen tier's yield bps (overrides yieldBps for projection)
+ *   dueDate      string  - invoice due date (ISO date)
+ *   currency     string  - invoice currency (defaults to USDC)
+ *   nowMs        number  - optional clock override for tests
  */
 "use client";
 
@@ -42,7 +43,7 @@ function project({ value, currency, yieldBps, days }) {
   return { kind: "ok", payout, profit, days, apr: annualizedRate({ yieldBps, days }) };
 }
 
-export default function YieldCalculator({ amount = "", yieldBps, dueDate, currency = "USDC", nowMs }) {
+export default function YieldCalculator({ amount = "", yieldBps, tierYieldBps, dueDate, currency = "USDC", nowMs }) {
   const [value, setValue] = useState(amount ?? "");
   const titleId = useId();
   const inputId = useId();
@@ -56,7 +57,8 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
   }, [amount]);
 
   const days = daysToDue(dueDate, nowMs);
-  const result = project({ value, currency, yieldBps, days });
+  const effectiveBps = tierYieldBps != null ? tierYieldBps : yieldBps;
+  const result = project({ value, currency, yieldBps: effectiveBps, days });
 
   return (
     <section className="card yield-calculator" aria-labelledby={titleId}>
@@ -78,7 +80,10 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
             aria-describedby={hintId}
           />
           <span className="hint" id={hintId}>
-            Yield {bpsToPercent(yieldBps)} at maturity.
+            Yield {bpsToPercent(effectiveBps)} at maturity.
+            {tierYieldBps != null && tierYieldBps !== yieldBps && (
+              <> (locked tier; base {bpsToPercent(yieldBps)})</>
+            )}
           </span>
         </div>
       </div>

@@ -15,6 +15,7 @@ export default function TxReview({
   escrow,
   fee,
   network = "testnet",
+  commitmentLockSecs,
   onConfirm,
   onCancel,
   busy = false,
@@ -112,6 +113,15 @@ export default function TxReview({
           <dd style={{ margin: 0, textAlign: "right", textTransform: "capitalize" }} data-testid="review-network">
             {network}
           </dd>
+
+          {commitmentLockSecs > 0 && (
+            <>
+              <dt className="muted">Lock period</dt>
+              <dd style={{ margin: 0, fontWeight: 600, textAlign: "right" }} data-testid="review-lock">
+                {Math.round(commitmentLockSecs / 86400)} days
+              </dd>
+            </>
+          )}
         </dl>
 
         <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
