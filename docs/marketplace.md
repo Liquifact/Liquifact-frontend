@@ -606,6 +606,18 @@ const isUSD = matchesCurrency(invoice.currency, "USD");
 
 ---
 
+## Compare Table Localization
+
+`/marketplace/compare` renders `app/marketplace/compare/CompareTable.jsx` from the model built by `lib/compare.js#buildComparison`. All user-facing strings come from the `compare.*` keys in `lib/i18n/dictionaries/en.js` and `es.js`:
+
+- Row labels (`compare.row.*`), header/lead/empty-state copy, and the remove-button text and `aria-label`.
+- Relative-day cells use plural-aware dictionary entries (`compare.days.overdue`, `compare.days.today`, `compare.days.remaining`), so counts such as "1 day" / "2 days" follow each locale's plural rules.
+- Copy-link status messages (`compare.copy.success`, `compare.copy.fallback`, `compare.copy.error`) are announced through the `role="status"` live region labelled by `compare.copy.status`.
+
+Amounts, percentages and dates are formatted with the active locale via `lib/format.js` (`formatAmount`, `formatPercentPoints`, `formatDate`, `bpsToPercent`). Component coverage lives in `tests-ui/CompareTable.test.jsx`.
+
+---
+
 ## Related Documentation
 
 - [Invoice data contract](invoice-data.md) - Data shape and API migration
