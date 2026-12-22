@@ -34,7 +34,6 @@ const STALE_DOCS = [
   "marketplace-api.md",
   "marketplace-data-flow.md",
   "performance.md",
-  "settings-api.md",
   "settings-data-flow.md",
   "theme-theming.md",
   "upload-data-flow.md",
@@ -104,6 +103,7 @@ describe("docs/README.md documentation index", () => {
       "getting-started.md",
       "observability.md",
       "security.md",
+      "settings-api.md",
       "upload-a11y.md",
       "upload-api.md",
     ];
