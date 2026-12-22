@@ -8,6 +8,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import { useT } from "@/lib/i18n/I18nProvider";
 import NotificationBell from "@/components/NotificationBell";
 import TxActivityButton from "@/components/TxActivityButton";
+import { openCommandPalette } from "@/lib/commandPalette";
 
 const LINKS = [
   { href: "/", labelKey: "nav.home" },
@@ -105,6 +106,16 @@ export default function SiteHeader() {
           <ThemeToggle />
         </nav>
         <TxActivityButton />
+        <button
+          type="button"
+          className="palette-btn"
+          aria-label={t("commandPalette.open")}
+          aria-haspopup="dialog"
+          onClick={() => openCommandPalette()}
+        >
+          <span aria-hidden="true">⌕</span>
+          <kbd className="palette-kbd" aria-hidden="true">Ctrl K</kbd>
+        </button>
         <NotificationBell />
       </div>
     </header>
