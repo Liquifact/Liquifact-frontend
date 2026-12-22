@@ -642,7 +642,17 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
           </div>
         )}
         <div style={{ marginTop: 24 }}>
-          <LifecycleTimeline invoice={inv} />
+          <LifecycleTimeline
+            invoice={inv}
+            escrow={
+              inv.onChain && rules.data && (rules.data.fundingDeadline != null || rules.data.fundingDeadlineExtensions != null)
+                ? {
+                    funding_deadline: rules.data.fundingDeadline,
+                    funding_deadline_extensions: rules.data.fundingDeadlineExtensions,
+                  }
+                : null
+            }
+          />
         </div>
 
         {risk.band && (

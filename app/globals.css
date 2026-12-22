@@ -753,6 +753,7 @@ pre { background: var(--code-bg); color: var(--code-fg); padding: 16px; border-r
 .timeline-label-upcoming { color: var(--muted); font-weight: 500; }
 .timeline-date { display: block; font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
 .timeline-rel { display: block; }
+.timeline-note { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
 .timeline-overdue { margin-top: 4px; font-size: 0.7rem; }
 @media (min-width: 601px) {
   .timeline-steps { flex-direction: row; }
