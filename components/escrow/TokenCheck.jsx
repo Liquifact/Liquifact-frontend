@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { checkCurrency, identifyToken, resolveFundingToken } from "@/lib/escrow/token";
-import { NETWORK } from "@/lib/config";
+import { explorerContractUrl } from "@/lib/config";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { rich } from "@/lib/i18n/rich";
 
@@ -47,7 +47,7 @@ export function useFundingTokenCheck(invoice, { enabled = true, resolve = resolv
 function TokenLink({ tokenId, children }) {
   if (!tokenId) return children;
   return (
-    <a href={`https://stellar.expert/explorer/${NETWORK}/contract/${tokenId}`} target="_blank" rel="noreferrer">
+    <a href={explorerContractUrl(tokenId)} target="_blank" rel="noreferrer">
       {children}
     </a>
   );

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NETWORK } from "@/lib/config";
+import { CONTRACT_ID, NETWORK, explorerTxUrl } from "@/lib/config";
 import { getRpcEndpoints, withFailover } from "@/lib/stellar/rpc";
-import { useLocale } from "@/lib/i18n/I18nProvider";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import {
   createActivityPoller,
   eventMatchesInvoice,
@@ -13,6 +14,7 @@ import {
 
 const POLL_INTERVAL_MS = 15000;
 const INITIAL_LEDGER_WINDOW = 1000;
+const ACTIVITY_ERROR_CODES = new Set(["network", "http", "invalidResponse", "rpc", "invalidLedger"]);
 
 function displayValue(value) {
   if (typeof value === "bigint") return value.toString();
@@ -33,6 +35,7 @@ function appendUnique(existing, incoming) {
 
 export default function ActivityFeed({ invoiceId, contractId }) {
   const locale = useLocale();
+  const t = useT();
   const [events, setEvents] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [status, setStatus] = useState("loading");
@@ -43,6 +46,8 @@ export default function ActivityFeed({ invoiceId, contractId }) {
   const pollerRef = useRef(null);
   const cursorRef = useRef(null);
   const loadedRef = useRef(false);
+  const translateRef = useRef(t);
+  translateRef.current = t;
 
   const fetchPage = useCallback(async ({ cursor: pageCursor }) => {
     if (!contractId) throw new Error("No escrow contract registered for this invoice.");
@@ -63,9 +68,9 @@ export default function ActivityFeed({ invoiceId, contractId }) {
     };
   }, [invoiceId, contractId]);
 
-  useEffect(() => {
-    loadedRef.current = false;
-    cursorRef.current = null;
+  const [prevInvoiceId, setPrevInvoiceId] = useState(invoiceId);
+  if (prevInvoiceId !== invoiceId) {
+    setPrevInvoiceId(invoiceId);
     setEvents([]);
     setCursor(null);
     setLastUpdated(null);
@@ -77,13 +82,18 @@ export default function ActivityFeed({ invoiceId, contractId }) {
     }
     setError(null);
     setStatus("loading");
+  }
+
+  useEffect(() => {
+    loadedRef.current = false;
+    cursorRef.current = null;
 
     const poller = createActivityPoller({
       fetchPage,
       intervalMs: POLL_INTERVAL_MS,
       onEvents: (fresh) => {
         if (loadedRef.current) {
-          setAnnouncement(fresh.length === 1 ? "1 new on-chain event" : `${fresh.length} new on-chain events`);
+          setAnnouncement(translateRef.current("activity.announcement", { count: fresh.length }));
         }
         loadedRef.current = true;
         setEvents((current) => mergeNew(fresh, current));
@@ -98,7 +108,7 @@ export default function ActivityFeed({ invoiceId, contractId }) {
         setStatus("ready");
       },
       onError: (err) => {
-        setError(err?.message || "Could not load on-chain activity");
+        setError(err);
         setStatus("error");
       },
     });
@@ -127,7 +137,7 @@ export default function ActivityFeed({ invoiceId, contractId }) {
       }
       setEvents((current) => appendUnique(current, matching));
     } catch (err) {
-      setError(err?.message || "Could not load on-chain activity");
+      setError(err);
     } finally {
       setBusyOlder(false);
     }
@@ -141,38 +151,45 @@ export default function ActivityFeed({ invoiceId, contractId }) {
 
   return (
     <section className="card" aria-labelledby="invoice-activity-title">
-      <h2 id="invoice-activity-title">On-chain activity</h2>
-      <p className="muted">Verified events for this invoice on Stellar {NETWORK}.</p>
+      <h2 id="invoice-activity-title">{t("activity.title")}</h2>
+      <p className="muted">{t("activity.description", { network: NETWORK })}</p>
       <div aria-live="polite" role="status" className="sr-only">{announcement}</div>
-      {status === "loading" && events.length === 0 ? <p role="status">Loading on-chain activity…</p> : null}
+      {status === "loading" && events.length === 0 ? <p role="status">{t("activity.loading")}</p> : null}
       {error ? (
         <div role="alert" className="notice notice-warn">
-          {error}. <button className="btn btn-ghost" onClick={retry} disabled={status === "loading"}>Retry</button>
+          {t(`activity.error.${ACTIVITY_ERROR_CODES.has(error.code) ? error.code : "load"}`)}{" "}
+          <button className="btn btn-ghost" onClick={retry} disabled={status === "loading"}>{t("activity.retry")}</button>
         </div>
       ) : null}
       {lastUpdated ? (
         <p className="muted" style={{ fontSize: "0.85rem" }}>
-          Live · last updated {new Date(lastUpdated).toLocaleTimeString(locale)}
+          {t("activity.lastUpdated", { time: new Date(lastUpdated).toLocaleTimeString(locale) })}
         </p>
       ) : null}
-      {status === "ready" && events.length === 0 ? <p className="muted">No on-chain activity found for this invoice yet.</p> : null}
+      {status === "ready" && events.length === 0 ? <p className="muted">{t("activity.empty")}</p> : null}
       {events.length > 0 ? (
         <ol style={{ paddingLeft: 22 }}>
           {events.map((event) => (
             <li key={event.id} style={{ padding: "12px 0", borderBottom: "1px solid var(--border)" }}>
-              <strong>{event.name}</strong>
-              <div className="muted">Ledger {event.ledger} · {new Date(event.timestamp).toLocaleString(locale)}</div>
+              <strong>{t(`activity.events.${event.type || "unknown"}`, event.vars)}</strong>
+              <div className="muted">{t("activity.ledger", {
+                ledger: event.ledger,
+                time: new Date(event.timestamp).toLocaleString(locale),
+              })}</div>
               <dl className="kv" style={{ marginTop: 8 }}>
                 {Object.entries(event.fields).map(([name, value]) => (
                   <div key={name}><dt className="k">{name}</dt><dd className="mono">{displayValue(value)}</dd></div>
                 ))}
               </dl>
-              <a href={`https://stellar.expert/explorer/${NETWORK}/tx/${event.txHash}`} target="_blank" rel="noreferrer">View transaction</a>
+              <a href={explorerTxUrl(event.txHash, NETWORK)} target="_blank" rel="noreferrer">View transaction</a>
+              <a href={`https://stellar.expert/explorer/${NETWORK}/tx/${event.txHash}`} target="_blank" rel="noreferrer">{t("activity.viewTransaction")}</a>
             </li>
           ))}
         </ol>
       ) : null}
-      {cursor && <button className="btn btn-ghost" onClick={loadOlder} disabled={busyOlder}>{busyOlder ? "Loading…" : "Load older activity"}</button>}
+      {cursor && <button className="btn btn-ghost" onClick={loadOlder} disabled={busyOlder}>
+        {busyOlder ? t("activity.loadingOlder") : t("activity.loadOlder")}
+      </button>}
     </section>
   );
 }

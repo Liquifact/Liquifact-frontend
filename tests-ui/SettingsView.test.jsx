@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -27,7 +27,9 @@ function StateProbe() {
 
 function Harness({ withHeader = false, withFooterLocale = false }) {
   const [locale, setLocale] = useState("en");
-  refreshRef.current = () => setLocale(document.cookie.includes(`${LOCALE_COOKIE}=es`) ? "es" : "en");
+  useEffect(() => {
+    refreshRef.current = () => setLocale(document.cookie.includes(`${LOCALE_COOKIE}=es`) ? "es" : "en");
+  }, []);
   return <I18nProvider locale={locale} dict={getDictionary(locale)}>
     <ToastProvider><NotificationsProvider>
       {withHeader && <ThemeToggle />}
@@ -159,6 +161,82 @@ test("throwing storage keeps controls usable and reports failed clearing accurat
   await user.click(screen.getByRole("button", { name: "Clear local data" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm clear" }));
   expect(await screen.findByText("Some LiquiFact data could not be cleared. Your browser may be blocking storage.")).toBeInTheDocument();
+});
+
+test("export downloads a JSON backup containing only allowlisted keys", async () => {
+  localStorage.setItem("liquifact-theme", "dark");
+  localStorage.setItem("liquifact-txs", JSON.stringify([{ hash: "secret-tx" }]));
+  localStorage.setItem("wallet-account-id", "GSECRET");
+  let captured = null;
+  Object.defineProperty(URL, "createObjectURL", { value: vi.fn((blob) => { captured = blob; return "blob:mock"; }), configurable: true });
+  Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.click(screen.getByRole("button", { name: "Export backup" }));
+  expect(await screen.findByText("Backup downloaded.")).toBeInTheDocument();
+
+  expect(captured).not.toBeNull();
+  const exportedText = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(captured);
+  });
+  const backup = JSON.parse(exportedText);
+  expect(backup.app).toBe("liquifact");
+  expect(backup.data["liquifact-theme"]).toBe("dark");
+  expect(backup.data["liquifact-txs"]).toBeUndefined();
+  expect(JSON.stringify(backup)).not.toContain("secret-tx");
+  expect(JSON.stringify(backup)).not.toContain("GSECRET");
+});
+
+function backupFile(data, name = "backup.json") {
+  return new File([JSON.stringify({ app: "liquifact", version: 1, createdAt: "2026-01-01T00:00:00.000Z", data })], name, { type: "application/json" });
+}
+
+test("import shows a per-key report and merge keeps existing saved searches", async () => {
+  localStorage.setItem("liquifact-saved-searches", JSON.stringify({
+    version: 1,
+    items: [{ id: "mine", name: "Mine", query: "status=open", createdAt: 1 }],
+  }));
+  const user = userEvent.setup();
+  render(<Harness />);
+  const input = document.querySelector('input[type="file"]');
+  await user.upload(input, backupFile({
+    "liquifact-theme": "dark",
+    "liquifact-saved-searches": JSON.stringify({
+      version: 1,
+      items: [{ id: "theirs", name: "Theirs", query: "status=settled", createdAt: 2 }],
+    }),
+  }));
+
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Import this backup?")).toBeInTheDocument();
+  expect(within(dialog).getByText("Theme")).toBeInTheDocument();
+  expect(within(dialog).getByText("Saved searches")).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: "Import backup" }));
+  expect(await screen.findByText("Backup imported.")).toBeInTheDocument();
+  expect(localStorage.getItem("liquifact-theme")).toBe("dark");
+  const stored = JSON.parse(localStorage.getItem("liquifact-saved-searches"));
+  expect(stored.items.map((i) => i.name).sort()).toEqual(["Mine", "Theirs"]);
+});
+
+test("import cancel writes nothing and a wrong-app file is rejected", async () => {
+  localStorage.setItem("liquifact-theme", "light");
+  const user = userEvent.setup();
+  render(<Harness />);
+  const input = document.querySelector('input[type="file"]');
+
+  await user.upload(input, backupFile({ "liquifact-theme": "dark" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(localStorage.getItem("liquifact-theme")).toBe("light");
+
+  await user.upload(input, new File([JSON.stringify({ app: "other", version: 1, data: {} })], "bad.json", { type: "application/json" }));
+  expect(await screen.findByText("That backup was created by a different app.")).toBeInTheDocument();
+  expect(localStorage.getItem("liquifact-theme")).toBe("light");
 });
 
 test("settings and the confirmation dialog have no accessibility violations", async () => {

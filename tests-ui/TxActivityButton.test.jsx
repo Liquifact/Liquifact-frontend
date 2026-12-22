@@ -348,3 +348,37 @@ describe("TxActivityButton - dev demo mode", () => {
     });
   });
 });
+
+describe("TxActivityButton - full-history link regression (#1591)", () => {
+  async function openDrawer() {
+    render(<TestWrapper><TxActivityButton /></TestWrapper>);
+    await userEvent.click(screen.getByRole("button", { name: /transactions/i }));
+    expect(screen.getByRole("dialog", { name: /transaction activity/i })).toBeInTheDocument();
+  }
+
+  it("renders exactly one full-history link outside the list (empty store)", async () => {
+    await openDrawer();
+    const links = screen.getAllByRole("link", { name: "View full transaction history" });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/activity");
+    const list = screen.getByRole("list", { name: /transactions/i });
+    expect(list.contains(links[0])).toBe(false);
+  });
+
+  it("keeps the link outside the list with pending and completed transactions", async () => {
+    addTestTransaction("b".repeat(64), { label: "Pending tx" });
+    addTestTransaction("c".repeat(64), { label: "Completed tx" });
+    testTxStore.update("c".repeat(64), { status: STATUS.SUCCESS });
+    await openDrawer();
+    const links = screen.getAllByRole("link", { name: "View full transaction history" });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/activity");
+    expect(screen.getByRole("list", { name: /transactions/i }).contains(links[0])).toBe(false);
+  });
+
+  it("closes the drawer when the full-history link is clicked", async () => {
+    await openDrawer();
+    await userEvent.click(screen.getByRole("link", { name: "View full transaction history" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
