@@ -3,8 +3,11 @@
 import { useEffect } from "react";
 import ErrorState from "@/components/ErrorState";
 import { reportError } from "@/lib/observability/reportError";
+import { useT } from "@/lib/i18n/I18nProvider";
 
 export default function InvoiceDetailError({ error, reset }) {
+  const t = useT();
+
   useEffect(() => {
     reportError(error, { boundary: "marketplace-detail" });
   }, [error]);
@@ -13,8 +16,8 @@ export default function InvoiceDetailError({ error, reset }) {
     <ErrorState
       error={error}
       reset={reset}
-      title="Could not load invoice"
-      message="We encountered an issue retrieving this invoice's details and escrow state."
+      title={t("error.invoice.title")}
+      message={t("error.invoice.message")}
     />
   );
 }

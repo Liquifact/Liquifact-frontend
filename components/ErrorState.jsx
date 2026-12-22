@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import { useT } from "@/lib/i18n/I18nProvider";
 
 /**
  * Reusable error UI component for route-level error boundaries.
@@ -9,17 +10,18 @@ import { useEffect, useRef } from "react";
  * @param {object} props
  * @param {Error & { digest?: string }} [props.error] - Caught error object
  * @param {() => void} [props.reset] - Callback to recover/retry
- * @param {string} [props.title="Something went wrong"] - Error heading text
- * @param {string} [props.message="An unexpected error occurred while loading this page."] - Friendly message
+ * @param {string} [props.title] - Error heading text (defaults to dictionary)
+ * @param {string} [props.message] - Friendly message (defaults to dictionary)
  * @param {React.ReactNode} [props.extra] - Optional extra notice/reminder
  */
 export default function ErrorState({
   error,
   reset,
-  title = "Something went wrong",
-  message = "An unexpected error occurred while loading this page.",
+  title,
+  message,
   extra,
 }) {
+  const t = useT();
   const headingRef = useRef(null);
 
   useEffect(() => {
@@ -51,10 +53,10 @@ export default function ErrorState({
             tabIndex={-1}
             style={{ outline: "none", fontSize: "1.5rem" }}
           >
-            {title}
+            {title ?? t("error.title")}
           </h2>
           <p className="lead" style={{ fontSize: "1rem", marginTop: 8 }}>
-            {message}
+            {message ?? t("error.message")}
           </p>
 
           {extra && <div style={{ marginTop: 14 }}>{extra}</div>}
@@ -68,7 +70,7 @@ export default function ErrorState({
                   fontWeight: 600,
                 }}
               >
-                Technical details
+                {t("error.techDetails")}
               </summary>
               <div
                 style={{
@@ -108,11 +110,11 @@ export default function ErrorState({
                 className="btn btn-primary"
                 onClick={() => reset()}
               >
-                Try again
+                {t("error.tryAgain")}
               </button>
             )}
             <Link href="/" className="btn btn-ghost">
-              Go home
+              {t("error.goHome")}
             </Link>
           </div>
         </div>
