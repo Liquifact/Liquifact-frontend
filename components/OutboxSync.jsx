@@ -30,11 +30,13 @@ export default function OutboxSync() {
             description: id ? t("outbox.deliveredDescription", { id }) : t("outbox.deliveredDescriptionGeneric"),
           });
         }
-        dropped.forEach(() => {
+        dropped.forEach(({ error }) => {
           toast?.push({
             kind: "error",
             title: t("outbox.droppedTitle"),
-            description: t("outbox.droppedDescription"),
+            description: error?.message
+              ? t("outbox.droppedDescription", { error: error.message })
+              : t("outbox.droppedDescriptionGeneric"),
           });
         });
       } finally {

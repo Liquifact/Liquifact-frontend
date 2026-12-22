@@ -73,7 +73,7 @@ describe("OutboxSync", () => {
     renderSync();
 
     expect(await screen.findByText("Queued invoice dropped")).toBeInTheDocument();
-    expect(screen.getByText("The server rejected the queued invoice.")).toBeInTheDocument();
+    expect(screen.getByText("The server rejected the queued invoice: English-only API error")).toBeInTheDocument();
   });
 
   it("uses the active locale for replay toast copy", async () => {
