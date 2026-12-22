@@ -16,7 +16,7 @@ Entry point for all contributor and developer documentation under `docs/`.
 
 ## Marketplace
 
-- [`marketplace.md`](marketplace.md) — **`[planned/outdated]`** Usage guide for browsing, searching, filtering, sorting, and paginating invoices. *(Note: documents `app/invest/page.js`, `InvoiceSearch`, `InvoiceFilters`, `StatusLegendFilter`, and `StatusPill`, which do not exist in `app/` or `components/`; the current implementation is `app/marketplace/Marketplace.jsx` and `components/InvoiceCard.jsx`.)*
+- [`marketplace.md`](marketplace.md) — Usage guide for the Marketplace (`app/marketplace/Marketplace.jsx`): URL query parameters and defaults, sort options, due-window filters, saved searches, card/table view toggle, compare, and CSV export.
 - [`marketplace-api.md`](marketplace-api.md) — **`[planned/outdated]`** Component prop reference and usage example for the marketplace UI controls. *(Note: references non-existent `InvestMarketplace` in `app/invest/page.js` and `InvoiceSearch`, `InvoiceFilters`, `StatusLegendFilter`, and `Pagination` in `components/`.)*
 - [`marketplace-data-flow.md`](marketplace-data-flow.md) — **`[planned/outdated]`** Lifecycle diagrams for fetching, filtering, sorting, and announcing marketplace invoices. *(Note: describes `app/invest/page.js`, `InvoiceListSkeleton`, `ErrorBanner`, and `EmptyState`, which do not exist in `app/` or `components/`.)*
 - [`invoice-data.md`](invoice-data.md) — **`[planned/outdated]`** Mock invoice object shape, display vs. numeric fields, and live API migration checklist. *(Note: references non-existent `app/invest/lib.js`, `app/invest/page.js`, `app/invest/[id]/page.js`, and `components/InvoiceList.jsx`.)*
@@ -41,6 +41,7 @@ Entry point for all contributor and developer documentation under `docs/`.
 
 - [`performance.md`](performance.md) — **`[planned/outdated]`** Bundle-size budgets with `size-limit` and React Server Component split metrics for the detail route. *(Note: references non-existent `app/invest/page.js`, `app/invoices/page.js`, `app/invest/[id]/page.js`, and `app/invest/[id]/FundActions.jsx`.)*
 - [`accessibility.md`](accessibility.md) — **`[planned/outdated]`** WCAG 2.1 AA statement, focus-ring audit, roving tabindex, keyboard shortcuts, and contrast harness. *(Note: references non-existent components including `NavMenu`, `WalletStatus`, `Pagination`, `InvoiceFilters`, `ShortcutHelpDialog`, and `app/invest/page.js`.)*
+- [`offline-submissions.md`](offline-submissions.md) — Offline submission outbox, idempotency keys, the 20-item cap, replay triggers, and drop rules for 4xx responses.
 - [`pwa-evidence/README.md`](pwa-evidence/README.md) — Browser verification report and before/after screenshots for offline caching, service worker reload prompts, and installability (`components/pwa/OfflineNotice.jsx`, `components/pwa/ServiceWorkerRegistrar.jsx`, `app/offline/page.js`).
 
 ## Security

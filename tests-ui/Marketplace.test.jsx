@@ -405,7 +405,7 @@ describe("Marketplace saved searches", () => {
 
     // Persisted canonical filters only: no page, no view.
     const stored = JSON.parse(window.localStorage.getItem(PRESETS_KEY));
-    expect(stored.version).toBe(1);
+    expect(stored.version).toBe(2);
     expect(stored.items).toHaveLength(1);
     expect(stored.items[0]).toMatchObject({ name: "Open USDC", query: "status=open&currency=USDC&sort=yield_desc" });
 
@@ -453,6 +453,29 @@ describe("Marketplace saved searches", () => {
     expect(within(dialog).getByRole("status")).toHaveTextContent("Deleted “High yield”.");
     expect(JSON.parse(window.localStorage.getItem(PRESETS_KEY)).items.map((i) => i.id)).toEqual(["p2"]);
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Apply saved search XLM" })).toHaveFocus());
+  });
+
+  it("persists and restores the new-listing alert toggle", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(PRESETS_KEY, JSON.stringify({
+      version: 1,
+      items: [{ id: "p1", name: "Open", query: "status=open", createdAt: 1 }],
+    }));
+    const { unmount } = renderMarketplace();
+    const { dialog } = await openPresets(user);
+    const toggle = within(dialog).getByRole("checkbox", { name: "Alert me when new listings match Open" });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(JSON.parse(window.localStorage.getItem(PRESETS_KEY))).toMatchObject({
+      version: 2,
+      items: [{ id: "p1", alerts: true }],
+    });
+
+    unmount();
+    renderMarketplace();
+    await waitFor(() => expect(screen.getByText("Acme Components")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /saved searches/i }));
+    expect(screen.getByRole("checkbox", { name: "Alert me when new listings match Open" })).toBeChecked();
   });
 
   it("rejects duplicate names and enforces the 10 preset cap", async () => {
