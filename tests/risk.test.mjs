@@ -237,3 +237,37 @@ test("INV_0003 and INV_0002 produce different bands with demo context", () => {
 
   assert.notEqual(res2.band, res3.band);
 });
+
+test("every factor returned by scoreInvoice has a stable id, English label fallback, and detailKey", () => {
+  const invoice = {
+    id: "INV_FULL_FACTORS",
+    status: "open",
+    createdAt: "2026-09-01",
+    dueDate: "2026-10-25",
+    amount: 40000,
+    fundedAmount: 40000,
+    yieldBps: 1600,
+    onChain: true,
+    smeAddress: "GA7TXEBMEPQCLHIYCWDN7RKAO5IMRD2UV7O7TZXMEW6VZUMEXNR4XBB5",
+  };
+
+  const res = scoreInvoice(invoice, NOW, { medianYield: 700, medianTicketSize: 10000 });
+  const ids = res.factors.map((f) => f.id);
+  assert.deepEqual(ids, [
+    "due_date",
+    "funding_velocity",
+    "funding_completion",
+    "yield_outlier",
+    "on_chain",
+    "ticket_size",
+  ]);
+
+  for (const factor of res.factors) {
+    assert.equal(typeof factor.id, "string");
+    assert.ok(factor.id.length > 0);
+    assert.equal(typeof factor.label, "string");
+    assert.ok(factor.label.length > 0);
+    assert.equal(typeof factor.detailKey, "string");
+    assert.ok(factor.detailKey.length > 0);
+  }
+});

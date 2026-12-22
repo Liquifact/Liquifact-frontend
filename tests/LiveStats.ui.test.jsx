@@ -26,12 +26,22 @@ vi.mock("@/lib/api", () => ({
 
 const { default: LiveStats } = await import("../components/LiveStats.jsx");
 const { DEMO_INVOICES } = await import("../lib/demo.js");
+const { I18nProvider } = await import("../lib/i18n/I18nProvider.jsx");
+const { getDictionary } = await import("../lib/i18n/index.js");
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function onlineApi() {
   listInvoicesMock.mockResolvedValue({ data: DEMO_INVOICES, offline: false });
   getHealthMock.mockResolvedValue({ status: "ok" });
+}
+
+function renderWithLocale(ui, locale) {
+  return render(
+    <I18nProvider locale={locale} dict={getDictionary(locale)}>
+      {ui}
+    </I18nProvider>,
+  );
 }
 
 beforeEach(() => {
@@ -52,6 +62,18 @@ describe("LiveStats", () => {
     const region = screen.getByRole("region", { name: /live marketplace statistics/i });
     expect(region).toHaveAttribute("aria-busy", "true");
     expect(screen.getAllByText(/checking/i)).toHaveLength(1);
+  });
+
+  it("uses the Spanish labels in the loading skeleton", () => {
+    listInvoicesMock.mockReturnValue(new Promise(() => {}));
+    getHealthMock.mockReturnValue(new Promise(() => {}));
+
+    renderWithLocale(<LiveStats />, "es");
+
+    expect(screen.getByText("Facturas publicadas")).toBeInTheDocument();
+    expect(screen.getByText("Abiertas para financiar")).toBeInTheDocument();
+    expect(screen.getByText("Valor nominal")).toBeInTheDocument();
+    expect(screen.getByText("Rendimiento promedio ponderado")).toBeInTheDocument();
   });
 
   it("shows per-currency face values, never a cross-currency sum", async () => {
@@ -77,6 +99,21 @@ describe("LiveStats", () => {
 
     expect(await screen.findByText(/Funded:/)).toBeInTheDocument();
     expect(screen.getByText(/72,500 USDC/)).toBeInTheDocument();
+  });
+
+  it("translates loaded stats and formats values for the active locale", async () => {
+    onlineApi();
+
+    const { container } = renderWithLocale(<LiveStats />, "es");
+
+    expect(await screen.findByText("Facturas publicadas")).toBeInTheDocument();
+    expect(screen.getByText("Abiertas para financiar")).toBeInTheDocument();
+    expect(screen.getByText("Valor nominal")).toBeInTheDocument();
+    expect(screen.getByText("Rendimiento promedio ponderado (USDC)")).toBeInTheDocument();
+    expect(container.textContent).toMatch(/79[.\u00a0]500/);
+    expect(container.textContent).toMatch(/7,26/);
+    expect(screen.getByRole("region", { name: "Estadísticas del mercado en tiempo real" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/en línea/);
   });
 
   it("shows weighted avg yield for the primary currency with an accessible tooltip", async () => {
