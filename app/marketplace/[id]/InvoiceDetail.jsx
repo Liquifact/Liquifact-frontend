@@ -14,6 +14,7 @@ import EscrowRules from "@/components/escrow/EscrowRules";
 import { useNotifications } from "@/components/NotificationsProvider";
 import { useOptionalToast } from "@/components/toast/ToastProvider";
 import FundersTable from "@/components/escrow/FundersTable";
+import ContributionsTable from "@/components/invoice/ContributionsTable";
 import TokenCheck, { useFundingTokenCheck } from "@/components/escrow/TokenCheck";
 import { fundInvoice, getEscrowLive, getInvoice, listInvoices } from "@/lib/api";
 import BalanceHint from "@/components/wallet/BalanceHint";
@@ -132,6 +133,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const [msg, setMsg] = useState(null);
   const toast = useOptionalToast();
   const [busy, setBusy] = useState(false);
+  const [contribVersion, setContribVersion] = useState(0);
   const [rules, setRules] = useState({ loading: false, data: null, error: null });
   const { follow, unfollow, isFollowing } = useNotifications();
   const [walletAddress, setWalletAddress] = useState(null);
@@ -317,6 +319,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     try {
       const { data } = await fundInvoice(id, n);
       setState((s) => ({ ...s, data }));
+      setContribVersion((v) => v + 1);
       setAmount("");
       follow(id); // auto-follow so future status changes surface in the bell
       // Report what the API actually credited, not what was typed (#1396).
@@ -632,7 +635,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
           </div>
         )}
 
-        {inv.onChain && (
+        {inv.onChain ? (
           <>
             <div style={{ marginTop: 20 }}>
               {escrow ? (
@@ -645,6 +648,16 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
             </div>
             <FundersTable currency={inv.currency} />
           </>
+        ) : (
+          <div style={{ marginTop: 20 }}>
+            <ContributionsTable
+              invoiceId={inv.id}
+              currency={inv.currency}
+              connectedAddress={investorAddress}
+              refreshKey={contribVersion}
+              offline={state.offline}
+            />
+          </div>
         )}
         {inv.onChain && <div style={{ marginTop: 20 }}><ActivityFeed invoiceId={inv.id} /></div>}
       </div>
