@@ -4,11 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { getHealth, listInvoices } from "@/lib/api";
 import { computeStats, primaryCurrency } from "@/lib/stats";
 import { bpsToPercent, formatAmount } from "@/lib/format";
-
-const YIELD_TIP =
-  "Yield weighted by each invoice's face value within its currency: a 42,000 USDC invoice at 7.2% moves this number more than a 100 XLM invoice at 8%. Currencies are never averaged together.";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 
 export default function LiveStats() {
+  const locale = useLocale();
+  const t = useT();
   const [stats, setStats] = useState(null);
   const [offline, setOffline] = useState(null); // null until first fetch settles
   const [health, setHealth] = useState(null); // null = checking, true/false after
@@ -55,22 +55,28 @@ export default function LiveStats() {
 
   const codes = stats ? Object.keys(stats.byCurrency) : [];
   const primary = stats ? primaryCurrency(stats.byCurrency) : null;
+  const labels = {
+    invoicesListed: t("home.stats.invoicesListed"),
+    openFunding: t("home.stats.openFunding"),
+    faceValue: t("home.stats.faceValue"),
+    weightedYield: t("home.stats.weightedYield"),
+  };
 
   let tiles;
   if (bothFailed) {
     tiles = (
       <div className="notice notice-err" role="alert">
-        <strong>Live stats are unavailable.</strong>{" "}
-        The API and the health check both failed.{" "}
+        <strong>{t("home.stats.unavailable")}</strong>{" "}
+        {t("home.stats.unavailableDetails")}{" "}
         <button type="button" className="btn btn-primary" style={{ marginTop: 10 }} onClick={retry}>
-          Retry
+          {t("home.stats.retry")}
         </button>
       </div>
     );
   } else if (loading) {
     tiles = (
       <div className="grid grid-4">
-        {["Invoices listed", "Open for funding", "Face value", "Weighted avg yield"].map((label) => (
+        {Object.values(labels).map((label) => (
           <div className="card" key={label}>
             <div className="skeleton" style={{ minHeight: 42, marginBottom: 10 }} aria-hidden="true" />
             <div className="stat-label">{label}</div>
@@ -82,39 +88,39 @@ export default function LiveStats() {
     tiles = (
       <div className="grid grid-4">
         <div className="card">
-          <div className="stat">{stats.count}</div>
-          <div className="stat-label">Invoices listed</div>
+          <div className="stat">{stats.count.toLocaleString(locale)}</div>
+          <div className="stat-label">{labels.invoicesListed}</div>
         </div>
         <div className="card">
-          <div className="stat">{stats.open}</div>
-          <div className="stat-label">Open for funding</div>
+          <div className="stat">{stats.open.toLocaleString(locale)}</div>
+          <div className="stat-label">{labels.openFunding}</div>
         </div>
         <div className="card">
           <div className="stat">
             {codes.length === 0
               ? "—"
               : codes.map((code) => (
-                  <div key={code}>{formatAmount(stats.byCurrency[code].faceValue, code)}</div>
+                  <div key={code}>{formatAmount(stats.byCurrency[code].faceValue, code, locale)}</div>
                 ))}
           </div>
-          <div className="stat-label">Face value</div>
+          <div className="stat-label">{labels.faceValue}</div>
           {codes.length > 0 && (
             <p className="muted" style={{ margin: "6px 0 0", fontSize: "0.8rem" }}>
-              Funded:{" "}
-              {codes.map((code) => formatAmount(stats.byCurrency[code].funded, code)).join(" · ")}
+              {t("home.stats.funded")}{" "}
+              {codes.map((code) => formatAmount(stats.byCurrency[code].funded, code, locale)).join(" · ")}
             </p>
           )}
         </div>
         <div className="card">
           <div className="stat">
-            {primary ? bpsToPercent(stats.byCurrency[primary].weightedYieldBps) : "—"}
+            {primary ? bpsToPercent(stats.byCurrency[primary].weightedYieldBps, locale) : "—"}
           </div>
           <div className="stat-label">
-            Weighted avg yield{primary ? ` (${primary})` : ""}
+            {labels.weightedYield}{primary ? ` (${primary})` : ""}
             <button
               type="button"
               className="tip-btn"
-              aria-label="How weighted yield is calculated"
+              aria-label={t("home.stats.yieldTipLabel")}
               aria-expanded={tipOpen}
               aria-describedby={tipOpen ? "yield-tip" : undefined}
               onClick={() => setTipOpen((o) => !o)}
@@ -129,7 +135,7 @@ export default function LiveStats() {
             </button>
             {tipOpen && (
               <span className="tip" id="yield-tip" role="tooltip">
-                {YIELD_TIP}
+                {t("home.stats.yieldTip")}
               </span>
             )}
           </div>
@@ -139,10 +145,10 @@ export default function LiveStats() {
   }
 
   return (
-    <div role="region" aria-label="Live marketplace statistics" aria-busy={loading}>
+    <div role="region" aria-label={t("home.stats.region")} aria-busy={loading}>
       {offline === true && !bothFailed && (
         <div className="notice notice-warn" style={{ marginBottom: 16 }}>
-          Showing demo data — API unreachable
+          {t("home.stats.demoData")}
         </div>
       )}
       {tiles}
@@ -152,13 +158,13 @@ export default function LiveStats() {
         aria-live="polite"
         style={{ marginTop: 14, fontSize: "0.88rem" }}
       >
-        API status:{" "}
+        {t("home.stats.apiStatus")}{" "}
         {loading && !bothFailed ? (
-          "checking…"
+          t("home.stats.checking")
         ) : (
           <strong>
             <span className={`status-dot status-dot-${status}`} aria-hidden="true" />
-            {status}
+            {t(`home.stats.status.${status}`)}
           </strong>
         )}
       </p>

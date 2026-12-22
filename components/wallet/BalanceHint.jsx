@@ -26,7 +26,9 @@ export default function BalanceHint({ currency, address, amount, onUseMax, onVal
   const t = useT();
   // Read through a ref so a locale switch never re-triggers the balance load.
   const tRef = useRef(t);
-  tRef.current = t;
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   const asset = resolveAsset(currency, NETWORK);
 

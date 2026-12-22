@@ -36,7 +36,7 @@ const percentFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
-function project({ value, currency, yieldBps, days }) {
+function project({ value, currency, yieldBps, days, performanceFeeBps }) {
   const trimmed = value.trim();
   if (!trimmed) return { kind: "empty" };
 
@@ -48,9 +48,15 @@ function project({ value, currency, yieldBps, days }) {
   }
   if (principal <= 0n) return { kind: "zero" };
 
+  if (performanceFeeBps !== null && performanceFeeBps !== undefined) {
+    const { gross, fee, net } = expectedPayout({ amount: trimmed, yieldBps, performanceFeeBps, currency });
+    const profit = money.sub(net, principal, { clamp: true });
+    return { kind: "ok", payout: net, gross, fee, net, profit, days, apr: annualizedRate({ yieldBps, days }) };
+  }
+
   const payout = expectedPayout({ amount: trimmed, yieldBps, currency });
   const profit = money.sub(payout, principal, { clamp: true });
-  return { kind: "ok", payout, profit, days, apr: annualizedRate({ yieldBps, days }) };
+  return { kind: "ok", payout, gross: payout, fee: null, net: null, profit, days, apr: annualizedRate({ yieldBps, days }) };
 }
 
 function parseServerQuote(res, { currency, fallbackDays }) {
@@ -75,6 +81,8 @@ function parseServerQuote(res, { currency, fallbackDays }) {
 
 export default function YieldCalculator({ invoiceId, amount = "", yieldBps, dueDate, currency = "USDC", nowMs }) {
   const t = useT();
+export default function YieldCalculator({ amount = "", yieldBps, dueDate, currency = "USDC", fees = null, feeError = null, nowMs }) {
+  const t = useT();
   const [value, setValue] = useState(amount ?? "");
   const [quoteState, setQuoteState] = useState({ status: "idle", quote: null, errorCode: null });
   const titleId = useId();
@@ -88,6 +96,7 @@ export default function YieldCalculator({ invoiceId, amount = "", yieldBps, dueD
     setValue(amount ?? "");
   }, [amount]);
 
+  const performanceFeeBps = fees?.performanceFeeBps ?? null;
   const days = daysToDue(dueDate, nowMs);
   const localResult = project({ value, currency, yieldBps, days });
   const trimmed = value.trim();
@@ -131,6 +140,7 @@ export default function YieldCalculator({ invoiceId, amount = "", yieldBps, dueD
 
   const activeResult = quoteState.status === "server" && quoteState.quote ? quoteState.quote : localResult;
   const isEstimate = quoteState.status === "fallback";
+  const result = project({ value, currency, yieldBps, days, performanceFeeBps });
 
   return (
     <section className="card yield-calculator" aria-labelledby={titleId}>
@@ -175,10 +185,28 @@ export default function YieldCalculator({ invoiceId, amount = "", yieldBps, dueD
               </p>
             )}
             <div className="kv">
-              <div>
-                <span className="k">Projected payout</span>
                 {money.format(activeResult.payout, currency, { maxFractionDigits: 7 })}
-              </div>
+              {result.net !== null ? (
+                <>
+                  <div data-testid="calc-gross-payout">
+                    <span className="k">{t("fees.grossPayout")}</span>
+                    {money.format(result.gross, currency, { maxFractionDigits: 7 })}
+                  </div>
+                  <div data-testid="calc-performance-fee">
+                    <span className="k">{t("fees.performanceFee")} ({bpsToPercent(performanceFeeBps)})</span>
+                    -{money.format(result.fee, currency, { maxFractionDigits: 7 })}
+                  </div>
+                  <div data-testid="calc-net-payout">
+                    <span className="k">{t("fees.netPayout")}</span>
+                    {money.format(result.net, currency, { maxFractionDigits: 7 })}
+                  </div>
+                </>
+              ) : (
+                <div data-testid="calc-gross-payout">
+                  <span className="k">{feeError ? t("fees.grossPayout") : "Projected payout"}</span>
+                  {money.format(result.payout, currency, { maxFractionDigits: 7 })}
+                </div>
+              )}
               <div>
                 <span className="k">Profit</span>
                 {money.format(activeResult.profit, currency, { maxFractionDigits: 7 })}
@@ -198,6 +226,11 @@ export default function YieldCalculator({ invoiceId, amount = "", yieldBps, dueD
                 </div>
               )}
             </div>
+            {feeError && result.net === null && (
+              <p className="muted" role="status" data-testid="calc-fee-error" style={{ fontSize: "0.85rem", marginTop: 10 }}>
+                {t("fees.loadError")}
+              </p>
+            )}
             {activeResult.apr === null && (
               <p className="muted" style={{ fontSize: "0.85rem", marginTop: 10 }}>
                 This invoice is past due, so no annualized rate is shown.
