@@ -67,7 +67,18 @@ function contributionErrorText(t, error, remaining, currency) {
 }
 
 // Constraint codes with a dictionary entry (invoice.constraint.<CODE>).
-const CONSTRAINT_KEYS = new Set(["PAUSED", "LEGAL_HOLD", "DEADLINE_PASSED", "NOT_OPEN", "BELOW_FLOOR", "ABOVE_INVESTOR_CAP", "ABOVE_CAPACITY"]);
+const CONSTRAINT_KEYS = new Set([
+  "PAUSED",
+  "LEGAL_HOLD",
+  "DEADLINE_PASSED",
+  "NOT_OPEN",
+  "FROZEN",
+  "NOT_ALLOWLISTED",
+  "ALLOWLIST_EXPIRED",
+  "BELOW_FLOOR",
+  "ABOVE_INVESTOR_CAP",
+  "ABOVE_CAPACITY",
+]);
 
 // Display-only translation of the fixed English phases/messages emitted by
 // useOnChainFund; dynamic messages (wallet/RPC errors) pass through unchanged.
@@ -104,7 +115,15 @@ function offChainRemaining(inv) {
 const ExitPanel = dynamic(() => import("@/components/invest/ExitPanel"), { ssr: false });
 
 // Codes that disable the Fund button outright (amount edits cannot fix them).
-const BLOCKING_CODES = new Set([CODES.PAUSED, CODES.LEGAL_HOLD, CODES.DEADLINE_PASSED, CODES.NOT_OPEN]);
+const BLOCKING_CODES = new Set([
+  CODES.PAUSED,
+  CODES.LEGAL_HOLD,
+  CODES.DEADLINE_PASSED,
+  CODES.NOT_OPEN,
+  CODES.FROZEN,
+  CODES.NOT_ALLOWLISTED,
+  CODES.ALLOWLIST_EXPIRED,
+]);
 
 // Merge a background revalidation result. An offline fallback never replaces
 // server-rendered data with demo data; it only flags the page as offline.
@@ -191,19 +210,19 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
 
   const inv = state.data;
 
-  // Read the escrow's funding constraints once per page view (on-chain only).
+  // Read the escrow's funding constraints (re-reads investor-scoped rules when wallet connects).
   useEffect(() => {
     if (!inv?.onChain) return undefined;
     let alive = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Fetch escrow constraints on mount
     setRules({ loading: true, data: null, error: null });
-    loadConstraintsFn({})
+    loadConstraintsFn(investorAddress ? { investor: investorAddress } : {})
       .then((data) => alive && setRules({ loading: false, data, error: null }))
       .catch((err) => alive && setRules({ loading: false, data: null, error: err?.message || "read failed" }));
     return () => {
       alive = false;
     };
-  }, [inv?.onChain, loadConstraintsFn]);
+  }, [inv?.onChain, investorAddress, loadConstraintsFn]);
 
   // Status-level blockers (paused / legal hold / deadline / not open) apply
   // regardless of the typed amount; checked with a zero amount so amount

@@ -13,6 +13,10 @@ const base = {
   legalHold: false,
   status: 0,
   contribution: 0n,
+  allowlistActive: false,
+  allowlisted: null,
+  allowlistExpiresAt: null,
+  frozen: false,
   errors: [],
 };
 
@@ -27,6 +31,8 @@ describe("EscrowRules", () => {
     expect(screen.getByText("700 XLM")).toBeTruthy();
     expect(screen.getByText(/Funding deadline/)).toBeTruthy();
     expect(screen.getByText(/UTC \(in /)).toBeTruthy();
+    expect(screen.getByText("Eligibility")).toBeTruthy();
+    expect(screen.getByText("Open to all investors")).toBeTruthy();
     expect(screen.getByText("Open for funding")).toBeTruthy();
   });
 
@@ -46,5 +52,19 @@ describe("EscrowRules", () => {
   it("notes partial reads when errors are present", () => {
     render(<EscrowRules constraints={{ ...base, errors: [{ method: "x", message: "y" }] }} />);
     expect(screen.getByRole("status").textContent).toMatch(/could not be read/);
+  });
+
+  it("shows eligibility states for allowlist and freeze", () => {
+    const { rerender } = render(<EscrowRules constraints={{ ...base, allowlistActive: true, allowlisted: true }} />);
+    expect(screen.getByText("Allowlisted")).toBeTruthy();
+
+    rerender(<EscrowRules constraints={{ ...base, allowlistActive: true, allowlisted: false }} />);
+    expect(screen.getByText("Not allowlisted")).toBeTruthy();
+
+    rerender(<EscrowRules constraints={{ ...base, allowlistActive: true, allowlisted: true, allowlistExpiresAt: 1 }} />);
+    expect(screen.getByText("Allowlist expired")).toBeTruthy();
+
+    rerender(<EscrowRules constraints={{ ...base, frozen: true }} />);
+    expect(screen.getByText("Frozen")).toBeTruthy();
   });
 });

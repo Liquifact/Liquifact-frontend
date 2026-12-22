@@ -20,6 +20,10 @@ const base = {
   legalHold: false,
   status: 0,
   contribution: 100n * XLM,
+  allowlistActive: false,
+  allowlisted: null,
+  allowlistExpiresAt: null,
+  frozen: false,
   errors: [],
 };
 
@@ -78,8 +82,68 @@ test("unknown (null) fields never fail a check", () => {
   const c = {
     minContributionFloor: null, maxPerInvestorCap: null, remainingCapacity: null,
     fundingDeadline: null, paused: null, legalHold: null, status: null, contribution: null,
+    allowlistActive: null, allowlisted: null, allowlistExpiresAt: null, frozen: null,
   };
   assert.equal(validateContribution(1n, c, { nowSeconds: NOW }).ok, true);
+});
+
+test("FROZEN, NOT_ALLOWLISTED, and ALLOWLIST_EXPIRED block before amount checks", () => {
+  assert.equal(
+    validateContribution(1n, { ...base, frozen: true, minContributionFloor: 1000n * XLM }, { nowSeconds: NOW }).code,
+    CODES.FROZEN
+  );
+  assert.equal(
+    validateContribution(
+      1n,
+      { ...base, allowlistActive: true, allowlisted: false, minContributionFloor: 1000n * XLM },
+      { nowSeconds: NOW }
+    ).code,
+    CODES.NOT_ALLOWLISTED
+  );
+  assert.equal(
+    validateContribution(
+      1n,
+      { ...base, allowlistActive: true, allowlisted: true, allowlistExpiresAt: NOW - 1, minContributionFloor: 1000n * XLM },
+      { nowSeconds: NOW }
+    ).code,
+    CODES.ALLOWLIST_EXPIRED
+  );
+  // exact expiry timestamp counts as expired
+  assert.equal(
+    validateContribution(
+      50n * XLM,
+      { ...base, allowlistActive: true, allowlisted: true, allowlistExpiresAt: NOW },
+      { nowSeconds: NOW }
+    ).code,
+    CODES.ALLOWLIST_EXPIRED
+  );
+  // future expiry passes
+  assert.equal(
+    validateContribution(
+      50n * XLM,
+      { ...base, allowlistActive: true, allowlisted: true, allowlistExpiresAt: NOW + 60 },
+      { nowSeconds: NOW }
+    ).ok,
+    true
+  );
+  // allowlist inactive ignores allowlisted: false and past expiry
+  assert.equal(
+    validateContribution(
+      50n * XLM,
+      { ...base, allowlistActive: false, allowlisted: false, allowlistExpiresAt: NOW - 10 },
+      { nowSeconds: NOW }
+    ).ok,
+    true
+  );
+  // frozen beats NOT_ALLOWLISTED
+  assert.equal(
+    validateContribution(
+      50n * XLM,
+      { ...base, frozen: true, allowlistActive: true, allowlisted: false },
+      { nowSeconds: NOW }
+    ).code,
+    CODES.FROZEN
+  );
 });
 
 test("7-decimal precision at boundaries", () => {
@@ -107,7 +171,11 @@ test("loadConstraints maps getters and decodes the summary", async () => {
     get_max_per_investor_cap: null,
     get_remaining_funding_capacity: 700n * XLM,
     get_funding_deadline: null,
+    is_allowlist_active: true,
     get_contribution: 5n * XLM,
+    is_investor_allowlisted: true,
+    get_investor_allowlist_expiry: NOW + 3600,
+    get_investor_freeze: null,
   };
   const calls = [];
   const call = async ({ method }) => {
@@ -123,11 +191,19 @@ test("loadConstraints maps getters and decodes the summary", async () => {
   assert.equal(c.legalHold, false);
   assert.equal(c.status, 0);
   assert.equal(c.contribution, 5n * XLM);
+  assert.equal(c.allowlistActive, true);
+  assert.equal(c.allowlisted, true);
+  assert.equal(c.allowlistExpiresAt, NOW + 3600);
+  assert.equal(c.frozen, false);
   assert.deepEqual(c.errors, []);
   assert.ok(calls.includes("get_contribution"));
+  assert.ok(calls.includes("is_allowlist_active"));
+  assert.ok(calls.includes("is_investor_allowlisted"));
+  assert.ok(calls.includes("get_investor_allowlist_expiry"));
+  assert.ok(calls.includes("get_investor_freeze"));
 });
 
-test("loadConstraints without an investor skips get_contribution", async () => {
+test("loadConstraints without an investor skips investor-scoped getters", async () => {
   const calls = [];
   const call = async ({ method }) => {
     calls.push(method);
@@ -135,7 +211,51 @@ test("loadConstraints without an investor skips get_contribution", async () => {
   };
   const c = await loadConstraints({ call });
   assert.equal(c.contribution, null);
+  assert.equal(c.allowlisted, null);
+  assert.equal(c.allowlistExpiresAt, null);
+  assert.equal(c.frozen, null);
+  assert.ok(calls.includes("is_allowlist_active"));
   assert.ok(!calls.includes("get_contribution"));
+  assert.ok(!calls.includes("is_investor_allowlisted"));
+  assert.ok(!calls.includes("get_investor_allowlist_expiry"));
+  assert.ok(!calls.includes("get_investor_freeze"));
+});
+
+test("loadConstraints decodes get_investor_freeze struct/boolean and failed eligibility reads never block", async () => {
+  const callFrozen = async ({ method }) => {
+    if (method === "get_escrow_summary") return { escrow: { status: 0 }, paused: false, legal_hold: false };
+    if (method === "get_investor_freeze") return { reason: "compliance" };
+    return null;
+  };
+  const frozenConstraints = await loadConstraints({
+    investor: "GCSYKWAREGGDA7RN4UWNUUSFV3D56PXID7WOWXA5B6V4OVGR3KVTH62T",
+    call: callFrozen,
+  });
+  assert.equal(frozenConstraints.frozen, true);
+  assert.equal(validateContribution(10n * XLM, frozenConstraints, { nowSeconds: NOW }).code, CODES.FROZEN);
+
+  const callFailing = async ({ method }) => {
+    if (
+      method === "is_allowlist_active" ||
+      method === "is_investor_allowlisted" ||
+      method === "get_investor_allowlist_expiry" ||
+      method === "get_investor_freeze"
+    ) {
+      throw new Error("HostError: unknown entrypoint");
+    }
+    if (method === "get_escrow_summary") return { escrow: { status: 0 }, paused: false, legal_hold: false };
+    return null;
+  };
+  const partial = await loadConstraints({
+    investor: "GCSYKWAREGGDA7RN4UWNUUSFV3D56PXID7WOWXA5B6V4OVGR3KVTH62T",
+    call: callFailing,
+  });
+  assert.equal(partial.allowlistActive, null);
+  assert.equal(partial.allowlisted, null);
+  assert.equal(partial.allowlistExpiresAt, null);
+  assert.equal(partial.frozen, null);
+  assert.equal(partial.errors.length, 4);
+  assert.equal(validateContribution(10n * XLM, partial, { nowSeconds: NOW }).ok, true);
 });
 
 test("loadConstraints with one failing getter returns a partial result with errors", async () => {
