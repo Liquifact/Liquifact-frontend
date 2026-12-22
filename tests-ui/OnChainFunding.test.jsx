@@ -280,3 +280,120 @@ test("simulation failure skips review dialog and shows mapped error", async () =
   const statusEl = document.querySelector(".funding-status");
   expect(statusEl.textContent).toContain("Escrow is not cancelled — refund not available");
 });
+
+test("review quote expires based on timeBounds.maxTime and refreshes fee on Refresh quote", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: false });
+  const baseTime = 1_700_000_000_000;
+  vi.setSystemTime(baseTime);
+
+  const firstMaxTime = Math.floor(baseTime / 1000) + 180;
+  const refreshedMaxTime = Math.floor((baseTime + 180_000) / 1000) + 180;
+
+  prepareFund
+    .mockResolvedValueOnce({
+      prepared: { ...mockPrepared, timeBounds: { minTime: "0", maxTime: String(firstMaxTime) } },
+      fee: "100",
+      minResourceFee: "100",
+      hash,
+    })
+    .mockResolvedValueOnce({
+      prepared: { ...mockPrepared, timeBounds: { minTime: "0", maxTime: String(refreshedMaxTime) } },
+      fee: "250",
+      minResourceFee: "250",
+      hash,
+    });
+
+  try {
+    render(<TxTrackerProvider><InvoiceDetail id={invoice.id} /></TxTrackerProvider>);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("heading", { name: "Fund this invoice" })).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Connect Freighter" }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Connected:/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Amount (XLM)"), { target: { value: "5" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sign & fund" }));
+      await Promise.resolve();
+    });
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByTestId("review-fee").textContent).toBe("0.00001 XLM");
+    expect(within(dialog).getByTestId("review-expiry").textContent).toBe("in 3:00");
+    expect(within(dialog).getByRole("button", { name: "Confirm & Sign" })).toBeTruthy();
+
+    await act(async () => {
+      vi.advanceTimersByTime(180_000);
+    });
+
+    expect(within(dialog).getByTestId("review-expiry").textContent).toBe("Expired");
+    expect(within(dialog).queryByRole("button", { name: "Confirm & Sign" })).toBeNull();
+    const refreshBtn = within(dialog).getByRole("button", { name: "Refresh quote" });
+    expect(refreshBtn).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(refreshBtn);
+      await Promise.resolve();
+    });
+
+    expect(prepareFund).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getByTestId("review-fee").textContent).toBe("0.000025 XLM");
+    expect(within(dialog).getByTestId("review-expiry").textContent).toBe("in 3:00");
+    expect(within(dialog).getByRole("button", { name: "Confirm & Sign" })).toBeTruthy();
+    expect(signAndSubmit).not.toHaveBeenCalled();
+    expect(signWithFreighter).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("confirm refuses to sign an expired prepared transaction and never opens the wallet", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: false });
+  const baseTime = 1_700_000_000_000;
+  vi.setSystemTime(baseTime);
+
+  const maxTime = Math.floor(baseTime / 1000) + 60;
+  prepareFund.mockResolvedValueOnce({
+    prepared: { ...mockPrepared, timeBounds: { minTime: "0", maxTime: String(maxTime) } },
+    fee: "100",
+    minResourceFee: "100",
+    hash,
+  });
+
+  try {
+    render(<TxTrackerProvider><InvoiceDetail id={invoice.id} /></TxTrackerProvider>);
+    await act(async () => { await Promise.resolve(); });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Connect Freighter" }));
+      await Promise.resolve();
+    });
+
+    fireEvent.change(screen.getByLabelText("Amount (XLM)"), { target: { value: "2" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sign & fund" }));
+      await Promise.resolve();
+    });
+
+    const dialog = screen.getByRole("dialog");
+    const confirmBtn = within(dialog).getByRole("button", { name: "Confirm & Sign" });
+
+    // Move wall clock past maxTime before the UI interval ticks so Confirm is still clickable.
+    vi.setSystemTime(baseTime + 61_000);
+
+    await act(async () => {
+      fireEvent.click(confirmBtn);
+      await Promise.resolve();
+    });
+
+    expect(signAndSubmit).not.toHaveBeenCalled();
+    expect(signWithFreighter).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(document.querySelector(".funding-status").textContent).toContain("Quote expired");
+  } finally {
+    vi.useRealTimers();
+  }
+});

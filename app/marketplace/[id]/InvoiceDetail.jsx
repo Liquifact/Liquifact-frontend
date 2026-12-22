@@ -584,7 +584,9 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 escrow={chain.review.escrow || escrow?.contractId || CONTRACT_ID}
                 fee={chain.review.fee}
                 network={chain.review.network || NETWORK}
+                expiresAt={chain.review.expiresAt}
                 onConfirm={handleConfirmReview}
+                onRefresh={chain.refreshQuote}
                 onCancel={chain.cancel}
                 busy={chain.busy}
               />
