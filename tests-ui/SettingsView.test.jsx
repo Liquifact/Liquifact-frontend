@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -27,7 +27,9 @@ function StateProbe() {
 
 function Harness({ withHeader = false, withFooterLocale = false }) {
   const [locale, setLocale] = useState("en");
-  refreshRef.current = () => setLocale(document.cookie.includes(`${LOCALE_COOKIE}=es`) ? "es" : "en");
+  useEffect(() => {
+    refreshRef.current = () => setLocale(document.cookie.includes(`${LOCALE_COOKIE}=es`) ? "es" : "en");
+  }, []);
   return <I18nProvider locale={locale} dict={getDictionary(locale)}>
     <ToastProvider><NotificationsProvider>
       {withHeader && <ThemeToggle />}

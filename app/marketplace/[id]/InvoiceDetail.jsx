@@ -14,6 +14,7 @@ import EscrowRules from "@/components/escrow/EscrowRules";
 import { useNotifications } from "@/components/NotificationsProvider";
 import { useOptionalToast } from "@/components/toast/ToastProvider";
 import FundersTable from "@/components/escrow/FundersTable";
+import DocumentVerifier from "@/components/escrow/DocumentVerifier";
 import TokenCheck, { useFundingTokenCheck } from "@/components/escrow/TokenCheck";
 import { fundInvoice, getEscrowLive, getInvoice, listInvoices } from "@/lib/api";
 import BalanceHint from "@/components/wallet/BalanceHint";
@@ -644,6 +645,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
               )}
             </div>
             <FundersTable currency={inv.currency} />
+            {contractId && <div style={{ marginTop: 20 }}><DocumentVerifier contractId={contractId} /></div>}
           </>
         )}
         {inv.onChain && <div style={{ marginTop: 20 }}><ActivityFeed invoiceId={inv.id} /></div>}

@@ -5,6 +5,8 @@ import { listInvoices } from "@/lib/api";
 import { createNotificationStore } from "@/lib/notifications/store";
 import { createInvoiceMonitor } from "@/lib/notifications/monitor";
 import { BROWSER_NOTIFICATIONS_KEY, LOCAL_DATA_CHANGED_EVENT } from "@/lib/localData";
+import { STORAGE_KEY as SAVED_SEARCHES_KEY } from "@/lib/savedSearches";
+import { useT } from "@/lib/i18n/I18nProvider";
 
 const DEFAULT_PERMISSION = "default"; // "granted" | "denied" | "default"
 
@@ -17,6 +19,7 @@ export const NotificationsContext = createContext(null);
  * invoice is followed (paused on visibilitychange, refreshed on focus).
  */
 export function NotificationsProvider({ children }) {
+  const t = useT();
   const store = useMemo(() => {
     let storage;
     try { storage = localStorage; } catch { storage = null; }
@@ -103,13 +106,13 @@ export function NotificationsProvider({ children }) {
         typeof document !== "undefined" &&
         document.visibilityState === "hidden"
       ) {
-        new Notification(`LiquiFact · ${eventTitle(event)}`, {
-          body: eventBody(event),
+        new Notification(`LiquiFact · ${eventTitle(event, t)}`, {
+          body: eventBody(event, t),
           icon: "/favicon.ico",
         });
       }
     });
-  }, [monitor, permission, browserEnabled, refresh]);
+  }, [monitor, permission, browserEnabled, refresh, t]);
 
   useEffect(() => {
     const syncPreference = () => {
@@ -122,10 +125,15 @@ export function NotificationsProvider({ children }) {
       setEnabled(enabled);
     };
     const syncData = (event) => {
-      if (event.detail?.keys?.includes("liquifact.notifications.v1") || event.key === "liquifact.notifications.v1") {
+      const changedKeys = event.detail?.keys || [event.key];
+      if (changedKeys.includes("liquifact.notifications.v1")) {
         monitor.stop();
         store.reload();
         refresh();
+        monitor.start();
+      }
+      if (changedKeys.includes(SAVED_SEARCHES_KEY)) {
+        monitor.stop();
         monitor.start();
       }
       syncPreference();
@@ -185,13 +193,18 @@ export function useNotifications() {
   return ctx;
 }
 
-function eventTitle(event) {
+function eventTitle(event, t) {
+  if (event.type === "search_match") return t("notifications.searchMatchTitle", { name: event.searchName });
   if (event.type === "progress") return `${event.id} funding update`;
   if (event.to === "removed") return `${event.id} removed from marketplace`;
   return `${event.id} is now ${event.to}`;
 }
 
-function eventBody(event) {
+function eventBody(event, t) {
+  if (event.type === "search_match") {
+    const count = event.invoiceIds?.length ?? 0;
+    return t("notifications.searchMatchBody", { count, ids: (event.invoiceIds || []).join(", ") });
+  }
   if (event.to === "removed") return `${event.id} is no longer listed on the marketplace.`;
   return `${event.id} status changed from ${event.from} to ${event.to}.`;
 }
