@@ -85,6 +85,7 @@ const CHAIN_MESSAGES = {
   "Funding confirmed. Invoice refresh failed; reload to update its balance.": "invoice.chain.confirmedRefreshFailed",
   "Confirmation timed out. Check this transaction in the explorer before making another contribution.": "invoice.chain.timeout",
   "The transaction failed on-chain.": "invoice.chain.txFailed",
+  "Retrying with updated account…": "invoice.phase.retryingWithUpdatedAccount",
   "Signature cancelled": "invoice.chain.cancelled",
   "Funding failed.": "invoice.fundingFailed",
 };
