@@ -38,6 +38,7 @@ const KNOWN_MESSAGES = {
   "No contribution to refund.": "exit.reason.noContribution",
   "A legal hold is active — withdrawals are blocked.": "exit.reason.legalHold",
   "The escrow is paused — withdrawals are temporarily unavailable.": "exit.reason.paused",
+  "The funding window has expired — you can withdraw your contribution.": "exit.reason.expired",
   "Enter an amount.": "exit.error.enterAmount",
   "Enter a valid positive number.": "exit.error.invalid",
   "Maximum 7 decimal places (stroop precision).": "exit.error.precision",
@@ -64,6 +65,7 @@ const INITIAL = {
   refunded: false,
   legalHold: false,
   paused: false,
+  expired: false,
   // unfund form
   amountInput: "",
   amountError: null,
@@ -87,6 +89,7 @@ function reducer(state, action) {
         refunded: action.refunded,
         legalHold: action.legalHold,
         paused: action.paused,
+        expired: action.expired ?? state.expired,
         successMsg: null,
         errorMsg: null,
       };
@@ -130,7 +133,7 @@ function reducer(state, action) {
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
-export default function ExitPanel({ investorAddress, invoiceStatus, onContribRefresh }) {
+export default function ExitPanel({ investorAddress, invoiceStatus, expired = false, onContribRefresh }) {
   const [s, dispatch] = useReducer(reducer, INITIAL);
   const uid = useId();
   const dialogRef = useRef(null);
@@ -150,6 +153,7 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
     refunded: s.refunded,
     legalHold: s.legalHold,
     paused: s.paused,
+    expired: Boolean(expired),
   });
 
   // ── Load on-chain state ─────────────────────────────────────────────────
@@ -333,6 +337,9 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
       {/* Unfund mode */}
       {ui.mode === "unfund" && (
         <>
+          {ui.reason && (
+            <p className="muted exit-panel-reason">{tr(ui.reason)}</p>
+          )}
           <p className="exit-panel-summary">
             {rich(t("exit.yourContribution"), {
               amount: <strong>{t("exit.xlmAmount", { amount: formatStroops(s.contribution) })}</strong>,

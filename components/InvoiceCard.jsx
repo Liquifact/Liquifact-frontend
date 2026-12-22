@@ -40,7 +40,12 @@ export default function InvoiceCard({
         <div><span className="k">{t("invoice.yield")}</span>{bpsToPercent(invoice.yieldBps, locale)}</div>
         <div>
           <span className="k">{t("invoice.due")}</span>{formatDate(invoice.dueDate, locale)}
-          <div style={{ marginTop: 4 }}><DueStatusBadge invoice={invoice} /></div>
+          <div style={{ marginTop: 4 }}>
+            <DueStatusBadge
+              invoice={invoice}
+              expired={Boolean(invoice.onChain && (invoice.fundingExpired || invoice.expired))}
+            />
+          </div>
         </div>
         <div><span className="k">{t("invoice.funded")}</span>{pct}%</div>
       </div>
