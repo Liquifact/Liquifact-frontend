@@ -26,6 +26,7 @@ import DueStatusBadge from "@/components/invoice/DueStatusBadge";
 import YieldCalculator from "@/components/invest/YieldCalculator";
 import TxReview from "@/components/invest/TxReview";
 import { escrowFor } from "@/lib/escrow/registry";
+import { loadCollateral } from "@/lib/escrow/collateral";
 import { bpsToPercent, formatAmount, formatDate, fundedPercent, shortAddress } from "@/lib/format";
 import * as money from "@/lib/money";
 import { computeListMedians, scoreInvoice } from "@/lib/risk";
@@ -133,6 +134,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const toast = useOptionalToast();
   const [busy, setBusy] = useState(false);
   const [rules, setRules] = useState({ loading: false, data: null, error: null });
+  const [collateral, setCollateral] = useState({ loading: false, data: undefined });
   const { follow, unfollow, isFollowing } = useNotifications();
   const [walletAddress, setWalletAddress] = useState(null);
   const [balanceValidation, setBalanceValidation] = useState({ ok: true, message: null });
@@ -191,6 +193,10 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
 
   const inv = state.data;
 
+  // Derive contract ID early so effects can use it as a dependency.
+  const escrow = escrowFor(inv);
+  const contractId = escrow?.contractId ?? null;
+
   // Read the escrow's funding constraints once per page view (on-chain only).
   useEffect(() => {
     if (!inv?.onChain) return undefined;
@@ -204,6 +210,21 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
       alive = false;
     };
   }, [inv?.onChain, loadConstraintsFn]);
+
+  // Load SME collateral commitment for on-chain invoices (#1648).
+  useEffect(() => {
+    if (!inv?.onChain || !contractId) return undefined;
+    let alive = true;
+    setCollateral({ loading: true, data: undefined });
+    loadCollateral({ contractId })
+      .then((data) => alive && setCollateral({ loading: false, data }))
+      .catch(() => alive && setCollateral({ loading: false, data: undefined }));
+    return () => {
+      alive = false;
+    };
+    // contractId derives from inv; re-run only when inv.onChain flips or contractId changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inv?.onChain, contractId]);
 
   // Status-level blockers (paused / legal hold / deadline / not open) apply
   // regardless of the typed amount; checked with a zero amount so amount
@@ -374,8 +395,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const isCancelled = inv.status === "cancelled";
   const risk = scoreInvoice(inv, undefined, medians);
   // Per-invoice escrow from the registry (#1375); never fall back to another invoice's contract.
-  const escrow = escrowFor(inv);
-  const contractId = escrow?.contractId ?? null;
+  // Note: escrow and contractId are already derived above the hooks for use in effects.
 
   async function refreshOnChainInvoice() {
     const { readSmeEscrow } = await import("@/lib/stellar/soroban");
@@ -432,6 +452,14 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
               </div>
               <div><span className="k">{t("invoice.remaining")}</span>{formatAmount(remaining, inv.currency)}</div>
               {inv.smeAddress && <div style={{ gridColumn: "1 / -1" }}><span className="k">{t("invoice.smeWallet")}</span><span className="mono">{shortAddress(inv.smeAddress, 8)}</span></div>}
+              {inv.onChain && collateral.data !== undefined && (
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <span className="k">{t("invoice.collateral.label")}</span>
+                  {collateral.data === null
+                    ? t("invoice.collateral.none")
+                    : t("invoice.collateral.amount", { amount: collateral.data.amount, asset: collateral.data.asset })}
+                </div>
+              )}
             </div>
             <div style={{ marginTop: 18 }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9rem" }} className="muted">
