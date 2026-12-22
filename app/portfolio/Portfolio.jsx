@@ -41,7 +41,7 @@ export default function Portfolio({
   const t = useT();
   const locale = useLocale();
   const [address, setAddress] = useState(undefined); // undefined = checking, null = not connected
-  const [state, setState] = useState({ loading: false, error: false, invoices: [], contributions: {}, refunded: {} });
+  const [state, setState] = useState({ loadedKey: null, error: false, invoices: [], contributions: {}, refunded: {} });
   const [reloadKey, setReloadKey] = useState(0);
 
   const connect = useCallback(() => {
@@ -52,13 +52,24 @@ export default function Portfolio({
   }, [getAddress]);
 
   useEffect(() => {
-    connect();
-  }, [connect]);
+    let active = true;
+    Promise.resolve(getAddress())
+      .then((a) => {
+        if (active) setAddress(a || null);
+      })
+      .catch(() => {
+        if (active) setAddress(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [getAddress]);
+
+  const requestKey = address ? `${address}:${reloadKey}` : null;
 
   useEffect(() => {
-    if (!address) return undefined;
+    if (!address || !requestKey) return undefined;
     let active = true;
-    setState((s) => ({ ...s, loading: true, error: false }));
 
     (async () => {
       try {
@@ -75,16 +86,18 @@ export default function Portfolio({
           contributions[inv.id] = positions[i].contribution;
           refunded[inv.id] = positions[i].refunded;
         });
-        setState({ loading: false, error: false, invoices, contributions, refunded });
+        setState({ loadedKey: requestKey, error: false, invoices, contributions, refunded });
       } catch {
-        if (active) setState({ loading: false, error: true, invoices: [], contributions: {}, refunded: {} });
+        if (active) setState({ loadedKey: requestKey, error: true, invoices: [], contributions: {}, refunded: {} });
       }
     })();
 
     return () => {
       active = false;
     };
-  }, [address, loadInvoices, resolveEscrow, readContribution, readRefunded, reloadKey]);
+  }, [address, requestKey, loadInvoices, resolveEscrow, readContribution, readRefunded]);
+
+  const isLoading = Boolean(address) && state.loadedKey !== requestKey;
 
   const { rows, totals } = useMemo(
     () => buildPortfolio({ invoices: state.invoices, contributions: state.contributions, refunded: state.refunded }),
@@ -99,7 +112,7 @@ export default function Portfolio({
   };
 
   let body;
-  if (address === undefined || (address && state.loading)) {
+  if (address === undefined || isLoading) {
     body = (
       <div aria-busy="true" role="status" aria-live="polite">
         <span className="sr-only">{t("portfolio.loading")}</span>
@@ -203,11 +216,16 @@ export default function Portfolio({
             <h1>{t("portfolio.heading")}</h1>
             <p className="lead">{t("portfolio.lead")}</p>
           </div>
-          {rows.length > 0 && (
-            <span className="pill" aria-live="polite">
-              {t("portfolio.count", { count: rows.length })}
-            </span>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            {rows.length > 0 && (
+              <span className="pill" aria-live="polite">
+                {t("portfolio.count", { count: rows.length })}
+              </span>
+            )}
+            <Link href="/portfolio/statement" className="btn btn-secondary">
+              {t("portfolio.statementLink")}
+            </Link>
+          </div>
         </div>
         {body}
       </div>
