@@ -235,9 +235,10 @@ components/
 ## Localization
 
 All user-visible copy on the invoice detail page and its funding flow
-(`InvoiceDetail.jsx`, `ExitPanel.jsx`, `BalanceHint.jsx`, `TokenCheck.jsx`,
-`EscrowRules.jsx`) is read through `useT()` from
-`lib/i18n/dictionaries/{en,es}.js` under the `invoice.*`, `exit.*`,
+`lib/i18n/dictionaries/{en,es,pt}.js` under the `invoice.*`, `exit.*`,
+(`InvoiceDetail.jsx`, `ExitPanel.jsx`, `PositionCard.jsx`, `BalanceHint.jsx`,
+`TokenCheck.jsx`, `EscrowRules.jsx`) is read through `useT()` from
+`lib/i18n/dictionaries/{en,es}.js` under the `invoice.*`, `exit.*`, `position.*`,
 `balance.*`, `token.*` and `rules.*` prefixes.
 
 - Sentences that wrap an element (a link, `<strong>`, `<code>`) keep the whole
