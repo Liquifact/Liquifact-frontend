@@ -8,7 +8,7 @@ import FundingProgress from "@/components/FundingProgress";
 import StatusBadge from "@/components/StatusBadge";
 import RiskBadge from "@/components/RiskBadge";
 import RiskFactorsCard from "@/components/RiskFactorsCard";
-import ContractCard from "@/components/ContractCard";
+import ContractCard, { getContractCardLabels } from "@/components/ContractCard";
 import ActivityFeed from "./ActivityFeed";
 import EscrowRules from "@/components/escrow/EscrowRules";
 import { useNotifications } from "@/components/NotificationsProvider";
@@ -689,7 +689,11 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
           <>
             <div style={{ marginTop: 20 }}>
               {escrow ? (
-                <ContractCard contractId={escrow.contractId} network={NETWORK} />
+                <ContractCard
+                  contractId={escrow.contractId}
+                  network={NETWORK}
+                  labels={getContractCardLabels(t, NETWORK)}
+                />
               ) : (
                 <div className="notice notice-warn" role="alert">
                   {t("invoice.contractNotRegistered")}
