@@ -29,7 +29,9 @@ describe("FundersTable", () => {
 
   it("renders the table with a caption, columns and rows", async () => {
     const loader = makeLoader({ 1: [[G(1), "10000000"], [G(2), "30000000"]] });
-    render(<FundersTable loadFundersFn={loader} />);
+    render(
+      <FundersTable loadFundersFn={loader} />
+    );
     await waitFor(() => expect(screen.getByRole("table")).toBeTruthy());
     expect(screen.getByRole("table").querySelector("caption")?.textContent).toContain("Funding records");
     expect(screen.getByText("Investor")).toBeTruthy();
@@ -41,7 +43,11 @@ describe("FundersTable", () => {
 
   it("tags the connected wallet row as You", async () => {
     const loader = makeLoader({ 1: [[ME, "10000000"], [G(2), "10000000"]] });
-    render(<FundersTable loadFundersFn={loader} connectedAddress={ME} />);
+    render(
+      <I18nProvider locale="en" dict={en}>
+        <FundersTable loadFundersFn={loader} connectedAddress={ME} />
+      </I18nProvider>
+    );
     await waitFor(() => expect(screen.getByText("You")).toBeTruthy());
   });
 
@@ -51,7 +57,11 @@ describe("FundersTable", () => {
       1: Array.from({ length: 10 }, (_, i) => [G(i + 1), "10000000"]),
       2: [[G(11), "10000000"]],
     });
-    render(<FundersTable loadFundersFn={loader} pageSize={10} />);
+    render(
+      <I18nProvider locale="en" dict={en}>
+        <FundersTable loadFundersFn={loader} pageSize={10} />
+      </I18nProvider>
+    );
     await waitFor(() => expect(screen.getByText("Page 1 of 2")).toBeTruthy());
     const prev = screen.getByRole("button", { name: /Prev/ });
     const next = screen.getByRole("button", { name: /Next/ });
@@ -65,7 +75,11 @@ describe("FundersTable", () => {
 
   it("shows the empty state", async () => {
     const loader = vi.fn(async () => ({ records: [], totalCount: 0, page: 1, pageSize: 10, pageCount: 1 }));
-    render(<FundersTable loadFundersFn={loader} />);
+    render(
+      <I18nProvider locale="en" dict={en}>
+        <FundersTable loadFundersFn={loader} />
+      </I18nProvider>
+    );
     await waitFor(() => expect(screen.getByText(/No funders yet/)).toBeTruthy());
   });
 
@@ -76,7 +90,11 @@ describe("FundersTable", () => {
       if (fail) throw new Error("rpc down");
       return { records: [[G(1), "10000000"]], totalCount: 1, page: 1, pageSize: 10, pageCount: 1 };
     });
-    render(<FundersTable loadFundersFn={loader} />);
+    render(
+      <I18nProvider locale="en" dict={en}>
+        <FundersTable loadFundersFn={loader} />
+      </I18nProvider>
+    );
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect(screen.getByText(/rpc down/)).toBeTruthy();
     fail = false;
@@ -86,7 +104,11 @@ describe("FundersTable", () => {
 
   it("shows a concentration pill for funded invoices", async () => {
     const loader = makeLoader({ 1: [[G(1), "90000000"], [G(2), "10000000"]] });
-    render(<FundersTable loadFundersFn={loader} />);
+    render(
+      <I18nProvider locale="en" dict={en}>
+        <FundersTable loadFundersFn={loader} />
+      </I18nProvider>
+    );
     await waitFor(() => expect(screen.getByText(/High concentration/)).toBeTruthy());
   });
 });

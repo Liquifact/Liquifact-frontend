@@ -6,11 +6,12 @@ import { shortAddress } from "@/lib/format";
 import { formatStroops } from "@/lib/stellar/amount";
 import { loadFunders, summariseFunders, DEFAULT_PAGE_SIZE } from "@/lib/escrow/funders";
 import { NETWORK, EXPLORER_URL } from "@/lib/config";
+import en from "@/lib/i18n/dictionaries/en";
 
-const CONCENTRATION_LABEL = {
-  low: "Low concentration",
-  medium: "Medium concentration",
-  high: "High concentration",
+const t = (key, vars = {}) => {
+  const value = en[key];
+  if (!value) return key;
+  return String(value).replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? _);
 };
 
 function accountExplorerUrl(address) {
@@ -62,10 +63,10 @@ export default function FundersTable({ contractId, currency = "XLM", connectedAd
   return (
     <div className="funders" aria-busy={state.status === "loading"}>
       <div className="funders-head">
-        <h3>Funders</h3>
+        <h3>{t("funders.heading")}</h3>
         {summary && summary.rows.length > 0 && (
           <span className={`badge concentration-${summary.concentration}`} role="status">
-            {CONCENTRATION_LABEL[summary.concentration]} · top {summary.topShare}%
+            {t(`funders.concentration.${summary.concentration}`)} · top {summary.topShare}%
           </span>
         )}
       </div>
@@ -78,15 +79,15 @@ export default function FundersTable({ contractId, currency = "XLM", connectedAd
 
       {state.status === "error" && (
         <div className="notice notice-err" role="alert">
-          <p>Couldn’t load funding records. {state.error}</p>
+          <p>{t("funders.errorLoad", { error: state.error })}</p>
           <button type="button" className="btn btn-ghost" onClick={() => load(page)}>
-            Retry
+            {t("funders.retry")}
           </button>
         </div>
       )}
 
       {state.status === "ready" && data && data.records.length === 0 && (
-        <p className="muted">No funders yet — be the first.</p>
+        <p className="muted">{t("funders.noFunders")}</p>
       )}
 
       {data && data.records.length > 0 && summary && (
@@ -94,13 +95,13 @@ export default function FundersTable({ contractId, currency = "XLM", connectedAd
           <div className="table-wrap">
             <table className="table funders-table">
               <caption>
-                Funding records for this invoice, page {page} of {pageCount}
+                {t("funders.caption", { page, pageCount })}
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Investor</th>
-                  <th scope="col">Amount</th>
-                  <th scope="col">Share</th>
+                  <th scope="col">{t("funders.investor")}</th>
+                  <th scope="col">{t("funders.amount")}</th>
+                  <th scope="col">{t("funders.share")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -112,12 +113,12 @@ export default function FundersTable({ contractId, currency = "XLM", connectedAd
                         <span className="mono">{shortAddress(row.address, 6)}</span>
                         {isYou && (
                           <span className="badge badge-chain" style={{ marginLeft: 8 }}>
-                            You
+                            {t("funders.you")}
                           </span>
                         )}
                         <span className="funders-actions">
-                          <CopyButton value={row.address} label="Copy" />
-                          <a className="funders-explorer" href={accountExplorerUrl(row.address)} target="_blank" rel="noreferrer" aria-label={`View investor ${shortAddress(row.address, 6)} on the ${NETWORK} explorer`}>
+                          <CopyButton value={row.address} label={t("funders.copy")} />
+                          <a className="funders-explorer" href={accountExplorerUrl(row.address)} target="_blank" rel="noreferrer" aria-label={t("funders.explorer", { address: shortAddress(row.address, 6), network: NETWORK })}>
                             Explorer ↗
                           </a>
                         </span>
@@ -130,15 +131,15 @@ export default function FundersTable({ contractId, currency = "XLM", connectedAd
               </tbody>
             </table>
           </div>
-          <nav className="pagination" aria-label="Funders pages">
+          <nav className="pagination" aria-label={t("funders.paginationAria")}>
             <button type="button" className="btn btn-ghost" disabled={page <= 1 || state.status === "loading"} onClick={() => load(page - 1)}>
-              ← Prev
+              {t("funders.prev")}
             </button>
             <span className="muted" aria-live="polite">
-              Page {page} of {pageCount}
+              {t("funders.pageText", { page, pageCount })}
             </span>
             <button type="button" className="btn btn-ghost" disabled={page >= pageCount || state.status === "loading"} onClick={() => load(page + 1)}>
-              Next →
+              {t("funders.next")}
             </button>
           </nav>
         </>
