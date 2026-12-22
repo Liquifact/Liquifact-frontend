@@ -16,6 +16,7 @@ const LINKS = [
   { href: "/watchlist", labelKey: "nav.watchlist" },
   { href: "/portfolio", labelKey: "nav.portfolio" },
   { href: "/insights", labelKey: "nav.insights" },
+  { href: "/activity", labelKey: "nav.activity" },
   { href: "/submit", labelKey: "nav.submit" },
   { href: "/get-started", labelKey: "nav.getStarted" },
   { href: "/docs", labelKey: "nav.docs" },
