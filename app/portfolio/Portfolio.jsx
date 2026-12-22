@@ -6,9 +6,10 @@ import { listInvoices } from "@/lib/api";
 import { escrowFor } from "@/lib/escrow/registry";
 import { format as formatMinor } from "@/lib/money";
 import { buildPortfolio } from "@/lib/portfolio";
-import { getWalletAddress } from "@/lib/stellar/freighter";
+import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
 import { readContributionFor, readIsRefundedFor } from "@/lib/stellar/rpc";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
+import { useOptionalWallet } from "@/components/wallet/WalletProvider";
 import StatusBadge from "@/components/StatusBadge";
 
 /**
@@ -32,7 +33,7 @@ async function readPosition(invoice, address, { resolveEscrow, readContribution,
 }
 
 export default function Portfolio({
-  getAddress = getWalletAddress,
+  getAddress = null,
   loadInvoices = listInvoices,
   resolveEscrow = escrowFor,
   readContribution = readContributionFor,
@@ -40,16 +41,18 @@ export default function Portfolio({
 }) {
   const t = useT();
   const locale = useLocale();
+  const wallet = useOptionalWallet();
+  const resolvedGetAddress = getAddress ?? wallet?.getAddress ?? freighterAdapter.getAddress;
   const [address, setAddress] = useState(undefined); // undefined = checking, null = not connected
   const [state, setState] = useState({ loading: false, error: false, invoices: [], contributions: {}, refunded: {} });
   const [reloadKey, setReloadKey] = useState(0);
 
   const connect = useCallback(() => {
     setAddress(undefined);
-    Promise.resolve(getAddress())
+    Promise.resolve(resolvedGetAddress())
       .then((a) => setAddress(a || null))
       .catch(() => setAddress(null));
-  }, [getAddress]);
+  }, [resolvedGetAddress]);
 
   useEffect(() => {
     connect();
