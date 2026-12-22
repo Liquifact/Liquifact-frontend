@@ -216,11 +216,16 @@ export default function Portfolio({
             <h1>{t("portfolio.heading")}</h1>
             <p className="lead">{t("portfolio.lead")}</p>
           </div>
-          {rows.length > 0 && (
-            <span className="pill" aria-live="polite">
-              {t("portfolio.count", { count: rows.length })}
-            </span>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            {rows.length > 0 && (
+              <span className="pill" aria-live="polite">
+                {t("portfolio.count", { count: rows.length })}
+              </span>
+            )}
+            <Link href="/portfolio/statement" className="btn btn-secondary">
+              {t("portfolio.statementLink")}
+            </Link>
+          </div>
         </div>
         {body}
       </div>
