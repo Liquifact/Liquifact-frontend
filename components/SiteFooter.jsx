@@ -22,6 +22,7 @@ export default async function SiteFooter() {
           <ul>
             <li><Link href="/marketplace">{tr("nav.marketplace")}</Link></li>
             <li><Link href="/watchlist">{tr("nav.watchlist")}</Link></li>
+            <li><Link href="/activity">{tr("nav.activity")}</Link></li>
             <li><Link href="/submit">{tr("nav.submit")}</Link></li>
             <li><Link href="/get-started">{tr("nav.getStarted")}</Link></li>
             <li><Link href="/docs">{tr("footer.documentation")}</Link></li>

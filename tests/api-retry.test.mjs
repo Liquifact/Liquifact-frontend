@@ -1,6 +1,6 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { listInvoices, getInvoice, createInvoice, fundInvoice } from "../lib/api.js";
+import { listInvoices, queryInvoices, getInvoice, createInvoice, fundInvoice } from "../lib/api.js";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -83,4 +83,67 @@ test("non-retryable 404 is not retried", async () => {
   const result = await getInvoice("missing");
   assert.equal(calls.length, 1);
   assert.deepEqual(result, { data: null, offline: false });
+});
+
+// ---------------------------------------------------------------------------
+// queryInvoices — server-side filters + cursor pagination
+// ---------------------------------------------------------------------------
+
+const STATE = {
+  status: "open",
+  currency: "USDC",
+  minYieldBps: 700,
+  q: "ignored-client-side",
+  sort: "yield_desc",
+  view: "cards",
+  page: 1,
+  pageSize: 9,
+  due: "",
+};
+
+test("queryInvoices maps filter state to backend params and returns the cursor", async () => {
+  const calls = [];
+  globalThis.fetch = sequenceFetch(
+    [json({ data: [{ id: "PAGE_1" }], nextCursor: "CUR_2" })],
+    calls,
+  );
+
+  const result = await queryInvoices(STATE, { cursor: "CUR_1" });
+
+  assert.equal(calls.length, 1);
+  const { url } = calls[0];
+  assert.match(url, /\/api\/invoices\?/);
+  assert.match(url, /status=open/);
+  assert.match(url, /currency=USDC/);
+  assert.match(url, /minYieldBps=700/);
+  assert.match(url, /sort=yield_desc/);
+  assert.match(url, /limit=9/);
+  assert.match(url, /cursor=CUR_1/);
+  assert.doesNotMatch(url, /q=/); // search is client-side only
+  assert.deepEqual(result.data, [{ id: "PAGE_1" }]);
+  assert.equal(result.nextCursor, "CUR_2");
+  assert.equal(result.offline, false);
+});
+
+test("queryInvoices honours an explicit limit override", async () => {
+  const calls = [];
+  globalThis.fetch = sequenceFetch([json({ data: [] })], calls);
+  await queryInvoices(STATE, { limit: 20 });
+  assert.match(calls[0].url, /limit=20/);
+});
+
+test("queryInvoices falls back to client-side filtering when the API is unreachable", async () => {
+  const calls = [];
+  globalThis.fetch = sequenceFetch([new TypeError("offline")], calls);
+
+  const offlineState = { ...STATE, currency: "", minYieldBps: 0, q: "" };
+  const result = await queryInvoices(offlineState);
+
+  assert.equal(calls.length, 3); // retried twice, then gave up
+  assert.equal(result.offline, true);
+  assert.equal(result.nextCursor, null);
+  assert.ok(Array.isArray(result.data));
+  // The same server-side filters were applied to the demo invoices.
+  assert.ok(result.data.length > 0);
+  assert.ok(result.data.every((i) => i.status === "open"));
 });
