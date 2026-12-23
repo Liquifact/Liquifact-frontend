@@ -17,6 +17,8 @@
 import { useEffect, useRef, useState } from "react";
 import { buildTimeline, formatRelative } from "@/lib/timeline";
 import { formatDate } from "@/lib/format";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 
 /** ─── Style helpers (classes live in app/globals.css) ─────────────────────── */
 
@@ -24,9 +26,9 @@ const STATES = new Set(["done", "current", "upcoming", "missed", "terminal"]);
 const tone = (state) => (STATES.has(state) ? state : "upcoming");
 
 /** Absolute UTC date for a step, "—" when unknown. */
-function formatStepDate(value) {
+function formatStepDate(value, locale) {
   const d = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(d.getTime()) ? "—" : formatDate(d.toISOString());
+  return Number.isNaN(d.getTime()) ? "—" : formatDate(d.toISOString(), locale);
 }
 
 /** ─── Helper components ──────────────────────────────────────────────────── */
@@ -102,6 +104,9 @@ function StepIcon({ state, index }) {
  * @param {number}  [props._nowMs]  - Override "now" for deterministic tests
  */
 export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
+  const locale = useLocale();
+  const t = useT();
+  const locale = useLocale();
   // Hydration guard: render static UTC dates on first pass, then hydrate with
   // relative text on the client after mount.
   const [hydrated, setHydrated] = useState(false);
@@ -182,16 +187,17 @@ export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
           const isLast = idx === steps.length - 1;
           const isCurrent = idx === currentStepIndex;
           const isOverdueStep = step.id === "due" && step.state === "missed";
+          const isExpiredStep = step.id === "expired";
 
           // Format the date for this step
           const dateStr = step.at
-            ? formatStepDate(step.at)
+            ? formatStepDate(step.at, locale)
             : null;
 
           // Relative countdown — only rendered client-side after hydration
           const relStr =
             hydrated && step.at
-              ? formatRelative(step.at.getTime(), liveNowMs)
+              ? formatRelative(step.at.getTime(), liveNowMs, locale)
               : null;
 
           // Connector colour is derived from the next step's state (or current step)
@@ -244,6 +250,18 @@ export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
                   </span>
                 )}
 
+                {/* Expired badge */}
+                {isExpiredStep && (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="badge badge-withdrawn timeline-overdue"
+                    data-testid="expired-badge"
+                  >
+                    EXPIRED
+                  </span>
+                )}
+
                 {/* Date: show absolute date always; append relative text after hydration */}
                 {dateStr && (
                   <time
@@ -255,6 +273,23 @@ export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
                       <span className="timeline-rel">{relStr}</span>
                     )}
                   </time>
+                )}
+
+                {/* Funding deadline extension note */}
+                {step.extensions && step.extensions.count > 0 && (
+                  <span
+                    className="timeline-note"
+                    data-testid="deadline-extensions-note"
+                  >
+                    {step.extensions.originalDeadline
+                      ? t("timeline.deadlineExtended", {
+                          count: step.extensions.count,
+                          date: formatStepDate(step.extensions.originalDeadline, locale),
+                        })
+                      : t("timeline.deadlineExtendedNoDate", {
+                          count: step.extensions.count,
+                        })}
+                  </span>
                 )}
               </div>
             </li>

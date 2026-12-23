@@ -51,7 +51,7 @@ To inspect individual chunks, check `.next/static/chunks/` after building. The c
 
 ### Existing optimizations
 
-- **Dynamic imports for SSR-unsafe code**: `app/marketplace/[id]/InvoiceDetail.jsx` uses `next/dynamic` to lazy-load `ExitPanel` (which uses `@stellar/stellar-sdk` and the Freighter browser API) with `{ ssr: false }`. This prevents the Soroban SDK from running on the server and reduces the initial client-side bundle.
+- **Dynamic imports for SSR-unsafe code**: `app/marketplace/[id]/InvoiceDetail.jsx` uses `next/dynamic` to lazy-load `ExitPanel` and `PositionCard` (which use `@stellar/stellar-sdk` and the Freighter browser API) with `{ ssr: false }`. This prevents the Soroban SDK from running on the server and reduces the initial client-side bundle.
 
 ### Updating budgets intentionally
 
@@ -83,7 +83,7 @@ The invoice detail route (`app/marketplace/[id]/page.js`) uses a Server Componen
 
 - **`app/marketplace/[id]/InvoiceDetail.jsx`** (Client Component)
   - Contains all interactive functionality: funding, wallet connection, state management
-  - Uses `next/dynamic` to lazy-load `ExitPanel` (SSR-unsafe Soroban SDK code) with `{ ssr: false }`
+  - Uses `next/dynamic` to lazy-load `ExitPanel` and `PositionCard` (SSR-unsafe Soroban SDK code) with `{ ssr: false }`
 
 ### Bundle impact
 

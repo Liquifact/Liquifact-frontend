@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import en from "../lib/i18n/dictionaries/en.js";
 import es from "../lib/i18n/dictionaries/es.js";
+import pt from "../lib/i18n/dictionaries/pt.js";
+import { SUPPORTED_LOCALES } from "../lib/i18n/index.js";
+import { checkDictionaries } from "../scripts/check-i18n.mjs";
 import { comparePlaceholders, extractPlaceholders } from "../scripts/i18n-placeholders.mjs";
 
 test("extractPlaceholders returns sorted unique placeholder names", () => {
@@ -111,8 +114,76 @@ test("comparePlaceholders accepts a single target dictionary directly", () => {
   assert.match(result.mismatches[0].message, /\{percent\}/);
 });
 
-test("current en and es dictionaries pass placeholder parity", () => {
-  const result = comparePlaceholders(en, { es });
+test("checkDictionaries checks every supported locale, including pt", () => {
+  const result = checkDictionaries();
+  assert.equal(result.ok, true, `Unexpected errors:\n${result.errors.join("\n")}`);
+  assert.deepEqual(result.locales, SUPPORTED_LOCALES);
+  assert.ok(result.locales.includes("pt"));
+  assert.equal(result.referenceName, "en");
+  assert.ok(result.keyCount > 0);
+});
+
+test("checkDictionaries detects key and placeholder drift for arbitrary locale sets", () => {
+  const result = checkDictionaries(
+    {
+      en: { "nav.home": "Home", "nav.docs": "Docs", "invoice.debtor": "Debtor: {name}" },
+      xx: { "nav.home": "Início", "invoice.debtor": "Devedor: {nome}", "extra.key": "Extra" },
+    },
+    "en",
+  );
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.locales, ["en", "xx"]);
+  assert.ok(result.errors.some((error) => /"xx" is missing keys: nav\.docs/.test(error)));
+  assert.ok(result.errors.some((error) => /"xx" has keys not in "en": extra\.key/.test(error)));
+  assert.ok(
+    result.errors.some(
+      (error) => /invoice\.debtor/.test(error) && /\{name\}/.test(error) && /\{nome\}/.test(error),
+    ),
+  );
+});
+
+test("current en, es and pt dictionaries pass placeholder parity", () => {
+  const result = comparePlaceholders(en, { es, pt });
   assert.equal(result.ok, true, `Unexpected mismatches:\n${result.errors.join("\n")}`);
   assert.deepEqual(result.mismatches, []);
+});
+
+test("check-i18n CLI rejects missing source keys with file and line and accepts matching prefixes", async () => {
+  const { mkdtemp, mkdir, readFile, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const root = await mkdtemp(join(tmpdir(), "liquifact-i18n-"));
+  try {
+    for (const dir of ["scripts", "app", "components", "lib/i18n/dictionaries"]) {
+      await mkdir(join(root, dir), { recursive: true });
+    }
+    await writeFile(join(root, "package.json"), '{"type":"module"}');
+    const scanner = new URL("../scripts/i18n-used-keys.mjs", import.meta.url).href;
+    const check = (await readFile(new URL("../scripts/check-i18n.mjs", import.meta.url), "utf8"))
+      .replace('"./i18n-used-keys.mjs"', JSON.stringify(scanner));
+    await writeFile(join(root, "scripts/check-i18n.mjs"), check);
+    await writeFile(join(root, "scripts/i18n-placeholders.mjs"),
+      await readFile(new URL("../scripts/i18n-placeholders.mjs", import.meta.url)));
+    for (const locale of ["en", "es"]) {
+      await writeFile(join(root, `lib/i18n/dictionaries/${locale}.js`),
+        'export default {"invoice.constraint.ok": "OK"};');
+    }
+    const source = join(root, "components/example.jsx");
+    await writeFile(source, '// fixture\nt("invoice.contsraint");\n');
+    const run = () => spawnSync(process.execPath, [join(root, "scripts/check-i18n.mjs")], { encoding: "utf8" });
+    const missing = run();
+    assert.equal(missing.status, 1, missing.stderr);
+    assert.ok(missing.stderr.includes(`${source}:2:`), missing.stderr);
+    assert.match(missing.stderr, /invoice\.contsraint/);
+    await writeFile(source, 't(`invoice.constraint.${code}`);');
+    const valid = run();
+    assert.equal(valid.status, 0, valid.stderr);
+    await writeFile(source, 't(`invalid.prefix.${code}`);');
+    const invalidPrefix = run();
+    assert.equal(invalidPrefix.status, 1);
+    assert.match(invalidPrefix.stderr, /missing English key prefix "invalid\.prefix\."/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

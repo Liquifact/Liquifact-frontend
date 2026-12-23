@@ -281,6 +281,36 @@ test("simulation failure skips review dialog and shows mapped error", async () =
   expect(statusEl.textContent).toContain("Escrow is not cancelled — refund not available");
 });
 
+test("non-allowlisted investor on allowlist-active escrow is blocked before review", async () => {
+  const loadConstraintsFn = vi.fn().mockResolvedValue({
+    minContributionFloor: 10000000n,
+    maxPerInvestorCap: null,
+    remainingCapacity: 1000000000n,
+    fundingDeadline: null,
+    paused: false,
+    legalHold: false,
+    status: 0,
+    contribution: 0n,
+    allowlistActive: true,
+    allowlisted: false,
+    allowlistExpiresAt: null,
+    frozen: false,
+    errors: [],
+  });
+  const user = userEvent.setup();
+  render(
+    <TxTrackerProvider>
+      <InvoiceDetail id={invoice.id} loadConstraintsFn={loadConstraintsFn} />
+    </TxTrackerProvider>,
+  );
+  await screen.findByRole("heading", { name: "Fund this invoice" });
+  await connect(user);
+  const btn = await screen.findByRole("button", { name: "Your address is not on this escrow's allowlist." });
+  expect(btn.disabled).toBe(true);
+  expect(prepareFund).not.toHaveBeenCalled();
+  expect(signAndSubmit).not.toHaveBeenCalled();
+});
+
 test("review quote expires based on timeBounds.maxTime and refreshes fee on Refresh quote", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: false });
   const baseTime = 1_700_000_000_000;
