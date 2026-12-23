@@ -7,14 +7,17 @@ import { NETWORK } from "@/lib/config";
 import { bpsToPercent, formatDate, shortAddress } from "@/lib/format";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { buildReceipt } from "@/lib/receipt";
-import { getWalletAddress } from "@/lib/stellar/freighter";
+import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
 import { getDefaultStore } from "@/lib/stellar/txStore";
 import { useLocale } from "@/lib/i18n/I18nProvider";
+import { useOptionalWallet } from "@/components/wallet/WalletProvider";
 
 export default function Receipt({ invoiceId, txHash }) {
   const t = useT();
   const locale = useLocale();
   const [state, setState] = useState({ loading: true, receipt: null });
+  const wallet = useOptionalWallet();
+  const getAddress = wallet?.getAddress ?? freighterAdapter.getAddress;
 
   useEffect(() => {
     let alive = true;
@@ -34,7 +37,7 @@ export default function Receipt({ invoiceId, txHash }) {
 
       const [invRes, wallet] = await Promise.all([
         getInvoice(invoiceId).catch(() => ({ data: null })),
-        getWalletAddress().catch(() => null),
+        getAddress().catch(() => null),
       ]);
 
       if (!alive) return;
@@ -54,6 +57,7 @@ export default function Receipt({ invoiceId, txHash }) {
     return () => {
       alive = false;
     };
+  }, [invoiceId, txHash, getAddress]);
   }, [invoiceId, txHash, locale]);
 
   if (state.loading) {

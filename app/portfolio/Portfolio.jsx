@@ -13,7 +13,7 @@ import {
   removeAddress,
 } from "@/lib/addressBook";
 import { LOCAL_DATA_CHANGED_EVENT } from "@/lib/localData";
-import { getWalletAddress } from "@/lib/stellar/freighter";
+import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
 import { readContributionFor, readIsRefundedFor } from "@/lib/stellar/rpc";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { useOptionalWallet } from "@/components/wallet/WalletProvider";
@@ -45,7 +45,7 @@ function shortAddress(address) {
 }
 
 export default function Portfolio({
-  getAddress = getWalletAddress,
+  getAddress = null,
   loadInvoices = listInvoices,
   resolveEscrow = escrowFor,
   readContribution = readContributionFor,
@@ -60,6 +60,8 @@ export default function Portfolio({
   const hasWallet = Boolean(wallet);
   const walletAddress = wallet?.address ?? null;
 
+  const wallet = useOptionalWallet();
+  const resolvedGetAddress = getAddress ?? wallet?.getAddress ?? freighterAdapter.getAddress;
   const [address, setAddress] = useState(undefined); // undefined = checking, null = not connected
   const [book, setBook] = useState([]);
   const [invoices, setInvoices] = useState([]);
@@ -87,7 +89,7 @@ export default function Portfolio({
       return;
     }
     setAddress(undefined);
-    Promise.resolve(getAddress())
+    Promise.resolve(resolvedGetAddress())
       .then((a) => setAddress(a || null))
       .catch(() => setAddress(null));
   }, [wallet, getAddress]);
@@ -115,7 +117,7 @@ export default function Portfolio({
     return () => {
       active = false;
     };
-  }, [getAddress]);
+  }, [resolvedGetAddress]);
 
   const requestKey = address ? `${address}:${reloadKey}` : null;
 
