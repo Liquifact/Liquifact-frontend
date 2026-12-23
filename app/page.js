@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import LiveStats from "@/components/LiveStats";
-import ContractCard from "@/components/ContractCard";
+import ContractCard, { getContractCardLabels } from "@/components/ContractCard";
 import FeaturedInvoice, { FeaturedInvoiceSkeleton } from "@/components/FeaturedInvoice";
 import { API_DOCS_URL, CONTRACT_ID, EXPLORER_URL, NETWORK } from "@/lib/config";
 import { getDictionary, t } from "@/lib/i18n";
@@ -30,7 +30,12 @@ export async function generateMetadata() {
 }
 
 export default async function Home() {
-  const dict = getDictionary(await getLocale());
+  const locale = await getLocale();
+  const dict = getDictionary(locale);
+  const contractLabels = getContractCardLabels(
+    (key, vars) => t(dict, key, { locale, ...vars }),
+    NETWORK,
+  );
   return (
     <>
       <section className="hero">
@@ -50,7 +55,8 @@ export default async function Home() {
             </div>
           </div>
           <Suspense fallback={<FeaturedInvoiceSkeleton />}>
-            <FeaturedInvoice />
+            <FeaturedInvoice locale={locale} />
+            <FeaturedInvoice dict={dict} locale={locale} />
           </Suspense>
         </div>
       </section>
@@ -100,7 +106,7 @@ export default async function Home() {
 
       <section className="section" style={{ paddingTop: 0 }}>
         <div className="container grid grid-2">
-          <ContractCard contractId={CONTRACT_ID} network={NETWORK} />
+          <ContractCard contractId={CONTRACT_ID} network={NETWORK} labels={contractLabels} />
           <div className="card">
             <div className="eyebrow">{t(dict, "home.dev.eyebrow")}</div>
             <h3 style={{ marginTop: 6 }}>{t(dict, "home.dev.title")}</h3>

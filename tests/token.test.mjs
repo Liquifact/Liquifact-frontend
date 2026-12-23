@@ -49,3 +49,14 @@ test("resolveFundingToken reads get_funding_token and fails closed", async () =>
   await assert.rejects(resolveFundingToken("CABC", { call: async () => null }));
   await assert.rejects(resolveFundingToken("CABC", { call: async () => { throw new Error("rpc down"); } }));
 });
+
+test("resolveFundingToken refuses a missing escrow contract id instead of using the shared default", async () => {
+  let called = false;
+  const call = async () => {
+    called = true;
+    return "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+  };
+  await assert.rejects(resolveFundingToken(null, { call }), /escrow contract id/);
+  await assert.rejects(resolveFundingToken("", { call }), /escrow contract id/);
+  assert.equal(called, false);
+});

@@ -12,7 +12,7 @@ import { useT } from "@/lib/i18n/I18nProvider";
  * @param {() => void} [props.reset] - Callback to recover/retry
  * @param {string} [props.title] - Error heading text (defaults to dictionary)
  * @param {string} [props.message] - Friendly message (defaults to dictionary)
- * @param {React.ReactNode} [props.extra] - Optional extra notice/reminder
+ * @param {any} [props.extra] - Optional extra notice/reminder
  */
 export default function ErrorState({
   error,
