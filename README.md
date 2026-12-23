@@ -29,6 +29,9 @@ Part of the LiquiFact stack: **frontend** (this repo) ·
 | `/watchlist` | Track followed invoices and their funding progress |
 | `/offline` | Offline fallback with links to saved marketplace content |
 | `/docs` | Product overview, architecture, usage guide, API and contract reference |
+| `/portfolio` | Funded invoices, on-chain contributions and exit status |
+| `/activity` | Review and export recent Stellar transaction history |
+| `/settings` | Device preferences and confirmed local data reset |
 
 The production app can be installed from the browser. Previously viewed invoices
 remain available offline with a saved-data timestamp; bundled demo data is used
@@ -51,15 +54,23 @@ Requires Node.js 20.9+.
 ```bash
 npm ci
 npm run dev      # http://localhost:3000
+npm run lint     # ESLint
+npm run check:size # check bundle size budgets
+npm run typecheck # TypeScript check (tsconfig.typecheck.json)
 npm test         # i18n key parity check, then unit tests (node:test)
 npm run test:ui  # UI tests in tests-ui/ and tests/*.ui.test.* (Vitest)
+npm run test:coverage # UI tests with coverage (Vitest)
+npm run test:e2e # end-to-end tests (Playwright)
 npm run build
+npm start        # serve the production build
 ```
 
 `npm test` runs `scripts/check-i18n.mjs` before the Node.js tests in
 `tests/*.test.mjs`. `npm run test:ui` runs Vitest tests from `tests-ui/` and
 `tests/*.ui.test.*`. `npm run build` runs `scripts/prepare-pwa.mjs` before the
 Next.js production build.
+
+The i18n check also parses app/, components/, and lib/ source files for literal translation calls and template prefixes. Missing English keys produce file:line errors. Dynamic variables are not resolved; template prefixes only verify that at least one English key belongs to that family. Comments and string contents are ignored. The existing TypeScript development dependency supplies the parser.
 
 ## Project layout
 

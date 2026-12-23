@@ -4,16 +4,20 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getInvoice } from "@/lib/api";
 import { NETWORK } from "@/lib/config";
-import { formatDate, shortAddress } from "@/lib/format";
+import { bpsToPercent, formatDate, shortAddress } from "@/lib/format";
+import { useT } from "@/lib/i18n/I18nProvider";
 import { buildReceipt } from "@/lib/receipt";
-import { useLocale, useT } from "@/lib/i18n/I18nProvider";
-import { getWalletAddress } from "@/lib/stellar/freighter";
+import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
 import { getDefaultStore } from "@/lib/stellar/txStore";
+import { useLocale } from "@/lib/i18n/I18nProvider";
+import { useOptionalWallet } from "@/components/wallet/WalletProvider";
 
 export default function Receipt({ invoiceId, txHash }) {
   const t = useT();
   const locale = useLocale();
   const [state, setState] = useState({ loading: true, receipt: null });
+  const wallet = useOptionalWallet();
+  const getAddress = wallet?.getAddress ?? freighterAdapter.getAddress;
 
   useEffect(() => {
     let alive = true;
@@ -33,7 +37,7 @@ export default function Receipt({ invoiceId, txHash }) {
 
       const [invRes, wallet] = await Promise.all([
         getInvoice(invoiceId).catch(() => ({ data: null })),
-        getWalletAddress().catch(() => null),
+        getAddress().catch(() => null),
       ]);
 
       if (!alive) return;
@@ -53,6 +57,7 @@ export default function Receipt({ invoiceId, txHash }) {
     return () => {
       alive = false;
     };
+  }, [invoiceId, txHash, getAddress]);
   }, [invoiceId, txHash, locale]);
 
   if (state.loading) {
@@ -110,7 +115,7 @@ export default function Receipt({ invoiceId, txHash }) {
             <div style={{ textAlign: "right" }}>
               <span className="badge">{receipt.network}</span>
               <div className="muted" style={{ fontSize: "0.85rem", marginTop: 6 }}>
-                {t("receipt.issued", { date: formatDate(receipt.issuedAt, locale) })}
+                Issued {formatDate(receipt.issuedAt, locale)}
               </div>
             </div>
           </header>
@@ -131,7 +136,7 @@ export default function Receipt({ invoiceId, txHash }) {
                 <span className="mono">{receipt.network}</span>
               </div>
               <div>
-                <span className="k">{t("receipt.confirmedAt")}</span>
+                <span className="k">Confirmed at</span>
                 {formatDate(receipt.confirmedAt, locale)}
               </div>
               {receipt.investor && (
@@ -182,6 +187,26 @@ export default function Receipt({ invoiceId, txHash }) {
                 <span className="k">{t("receipt.dueDate")}</span>
                 {receipt.dueDateFormatted}
               </div>
+              {receipt.netYieldFormatted && (
+                <>
+                  <div data-testid="receipt-gross-payout">
+                    <span className="k">{t("fees.grossPayout")}</span>
+                    {receipt.grossPayoutFormatted}
+                  </div>
+                  <div data-testid="receipt-performance-fee">
+                    <span className="k">{t("fees.performanceFee")} ({bpsToPercent(receipt.performanceFeeBps)})</span>
+                    -{receipt.performanceFeeFormatted}
+                  </div>
+                  <div data-testid="receipt-net-yield">
+                    <span className="k">{t("fees.netYield")}</span>
+                    <strong>{receipt.netYieldFormatted}</strong>
+                  </div>
+                  <div data-testid="receipt-net-payout">
+                    <span className="k">{t("fees.netPayout")}</span>
+                    <strong>{receipt.netPayoutFormatted}</strong>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

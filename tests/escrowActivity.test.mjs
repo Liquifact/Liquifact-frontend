@@ -8,17 +8,18 @@ import {
   eventMatchesInvoice,
   fetchEscrowActivity,
   latestLedger,
+  mergeActivity,
 } from "../lib/escrow-activity.js";
 
 const b64 = (v, opts) => nativeToScVal(v, opts).toXDR("base64");
 
-function rawEvent(id, invoiceId) {
+function rawEvent(id, invoiceId, name = "fund") {
   return {
     id,
     ledger: 123,
     txHash: "a".repeat(64),
     ledgerClosedAt: "2026-10-01T00:00:00Z",
-    topic: [b64("fund", { type: "symbol" })],
+    topic: [b64(name, { type: "symbol" })],
     value: b64({ invoice_id: invoiceId, amount: 5n }, { type: { invoice_id: ["symbol", "string"], amount: ["symbol", "i128"] } }),
   };
 }
@@ -96,10 +97,36 @@ function createPoller(overrides = {}) {
 test("decodeContractEvent names the event and exposes its fields", () => {
   const ev = decodeContractEvent(rawEvent("e1", "INV_0001"));
   assert.equal(ev.name, "fund");
+  assert.equal(ev.type, "fund");
+  assert.equal(String(ev.vars.invoice_id), "INV_0001");
   assert.equal(ev.ledger, 123);
   assert.equal(String(ev.fields.invoice_id), "INV_0001");
   assert.ok(eventMatchesInvoice(ev, "INV_0001"));
   assert.ok(!eventMatchesInvoice(ev, "INV_0002"));
+});
+
+test("decodeContractEvent returns stable types for escrow actions", () => {
+  for (const type of ["fund", "unfund", "refund", "settle", "withdraw"]) {
+    assert.equal(decodeContractEvent(rawEvent(`e-${type}`, "INV_0001", type)).type, type);
+  }
+});
+
+test("mergeActivity normalises both shapes, de-duplicates by tx hash + index and sorts by ledger descending", () => {
+  const rpcEvents = [
+    { id: "000000100-0000000000", name: "funded", ledger: 100, txHash: "h1", timestamp: "t1", fields: { invoice_id: "INV_0001" } },
+    { id: "000000090-0000000001", name: "funded", ledger: 90, txHash: "h2", timestamp: "t2", fields: { invoice_id: "INV_0001" } },
+  ];
+  const apiEvents = [
+    { id: "opaque-backend-id", index: 0, type: "funded", ledger: 100, txHash: "h1", ledgerClosedAt: "t1", data: { invoice_id: "INV_0001" } },
+    { id: "000000050-0000000002", type: "settled", ledger: 50, txHash: "h3", ledgerClosedAt: "t3", invoiceId: "INV_0001", data: { amount: "5" } },
+    { id: "000000050-0000000002", type: "settled", ledger: 50, txHash: "h3", ledgerClosedAt: "t3", data: { invoice_id: "INV_0001" } },
+  ];
+  const merged = mergeActivity(rpcEvents, apiEvents);
+  assert.equal(merged.length, 3);
+  assert.deepEqual(merged.map((item) => item.ledger), [100, 90, 50]);
+  assert.deepEqual(merged.map((item) => item.name), ["funded", "funded", "settled"]);
+  assert.deepEqual(merged[2].fields, { amount: "5", invoice_id: "INV_0001" });
+  assert.equal(merged[2].timestamp, "t3");
 });
 
 test("fetchEscrowActivity posts getEvents and paginates by cursor", async () => {

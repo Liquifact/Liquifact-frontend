@@ -5,6 +5,7 @@ import { useTxTracker } from "@/components/TxTrackerProvider";
 import { explorerTxUrl } from "@/lib/stellar";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { filterTxs, txsToCsv } from "@/lib/txHistory";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 
 const STATUS_TABS = [
   { value: "", labelKey: "activity.tab.all" },
@@ -21,13 +22,12 @@ const STATUS_KEYS = {
   UNKNOWN: "tx.status.unknown",
 };
 
-function displayDate(timestamp, locale, t) {
+function displayDate(timestamp, locale) {
   const date = new Date(timestamp);
-  return Number.isNaN(date.getTime()) ? t("activity.unknownDate") : date.toLocaleString(locale);
+  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString(locale);
 }
 
 export default function ActivityHistory() {
-  const t = useT();
   const locale = useLocale();
   const { transactions, track } = useTxTracker();
   const [status, setStatus] = useState("");
@@ -153,12 +153,8 @@ export default function ActivityHistory() {
                       </a>
                     </td>
                     <td>{tx.invoiceId || <span className="muted">—</span>}</td>
-                    <td>
-                      <span className={`activity-status activity-status-${tx.status.toLowerCase()}`}>
-                        {STATUS_KEYS[tx.status] ? t(STATUS_KEYS[tx.status]) : tx.status}
-                      </span>
-                    </td>
-                    <td><time dateTime={new Date(tx.createdAt).toISOString()}>{displayDate(tx.createdAt, locale, t)}</time></td>
+                    <td><span className={`activity-status activity-status-${tx.status.toLowerCase()}`}>{STATUS_LABELS[tx.status] || tx.status}</span></td>
+                    <td><time dateTime={new Date(tx.createdAt).toISOString()}>{displayDate(tx.createdAt, locale)}</time></td>
                     <td className="activity-actions">
                       <a href={explorerTxUrl(tx.hash)} target="_blank" rel="noopener noreferrer">{t("activity.explorer")}</a>
                       {tx.status === "PENDING" && (

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useTxTracker } from "./TxTrackerProvider.jsx";
 import { explorerTxUrl, shortAddress } from "@/lib/stellar/index.js";
 import { formatDate } from "@/lib/format.js";
-import { useLocale, useT } from "@/lib/i18n/I18nProvider";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 import CopyButton from "./CopyButton.jsx";
 
 const STATUS_KEYS = {
@@ -25,7 +25,7 @@ const STATUS_CLASSES = {
 /**
  * Format relative time (e.g., "2 min ago", "just now")
  */
-function formatRelativeTime(timestamp, t, locale) {
+function formatRelativeTime(timestamp, locale) {
   const now = Date.now();
   const diffMs = now - timestamp;
   const diffSec = Math.floor(diffMs / 1000);
@@ -33,10 +33,10 @@ function formatRelativeTime(timestamp, t, locale) {
   const diffHour = Math.floor(diffMin / 60);
   const diffDay = Math.floor(diffHour / 24);
 
-  if (diffSec < 30) return t("tx.relative.now");
-  if (diffMin < 60) return t("tx.relative.minutes", { count: diffMin });
-  if (diffHour < 24) return t("tx.relative.hours", { count: diffHour });
-  if (diffDay < 7) return t("tx.relative.days", { count: diffDay });
+  if (diffSec < 30) return "just now";
+  if (diffMin < 60) return `${diffMin} min ago`;
+  if (diffHour < 24) return `${diffHour} hr ago`;
+  if (diffDay < 7) return `${diffDay} day ago`;
   return formatDate(new Date(timestamp).toISOString(), locale);
 }
 
@@ -461,7 +461,6 @@ export default function TxActivityButton() {
 }
 
 function TxListItem({ tx, index, focused, onFocus, onBlur }) {
-  const t = useT();
   const locale = useLocale();
   const statusClass = STATUS_CLASSES[tx.status] || "tx-status-unknown";
   const statusLabel = t(STATUS_KEYS[tx.status] || "tx.status.unknown");
@@ -480,8 +479,8 @@ function TxListItem({ tx, index, focused, onFocus, onBlur }) {
       <div className="tx-item-main">
         <div className="tx-item-label">{tx.label}</div>
         <div className="tx-item-meta">
-          {tx.invoiceId && <span className="tx-item-invoice">{t("tx.invoice", { id: tx.invoiceId })}</span>}
-          <span className="tx-item-time">{formatRelativeTime(tx.createdAt, t, locale)}</span>
+          {tx.invoiceId && <span className="tx-item-invoice">Invoice: {tx.invoiceId}</span>}
+          <span className="tx-item-time">{formatRelativeTime(tx.createdAt, locale)}</span>
           <span className="tx-item-hash">{shortHash}</span>
         </div>
         <div className="tx-item-actions">

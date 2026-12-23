@@ -216,3 +216,47 @@ test("fee formatting with formatStroops displays XLM properly", () => {
   assert.equal(formatStroops(100n, "XLM"), "0.00001 XLM");
 });
 
+
+// ── fund_with_commitment ─────────────────────────────────────────────────────
+
+test("buildFundTx without commitmentLockSecs calls fund(investor, amount)", async () => {
+  const { options } = fixture();
+  const tx = await buildFundTx(options);
+  const decoded = TransactionBuilder.fromXDR(tx.toXDR(), Networks.TESTNET);
+  const invoke = decoded.operations[0].func.invokeContract;
+  assert.equal(invoke.functionName.toString(), "fund");
+  assert.equal(invoke.args.length, 2);
+});
+
+test("buildFundTx with commitmentLockSecs calls fund_with_commitment(investor, amount, lockSecs)", async () => {
+  const { options } = fixture();
+  const LOCK_SECS = 2592000; // 30 days
+  const tx = await buildFundTx({ ...options, commitmentLockSecs: LOCK_SECS });
+  const decoded = TransactionBuilder.fromXDR(tx.toXDR(), Networks.TESTNET);
+  const invoke = decoded.operations[0].func.invokeContract;
+  assert.equal(invoke.functionName.toString(), "fund_with_commitment");
+  assert.equal(invoke.args.length, 3);
+  // Third arg is the lock duration as u64
+  assert.equal(invoke.args[2].type, "scvU64");
+  assert.equal(scValToNative(invoke.args[2]), BigInt(LOCK_SECS));
+});
+
+test("prepareFund with commitmentLockSecs builds a fund_with_commitment transaction", async () => {
+  const { options } = fixture();
+  const LOCK_SECS = 86400; // 1 day
+  const res = await prepareFund({ ...options, commitmentLockSecs: LOCK_SECS });
+  assert(res.prepared);
+  const decoded = TransactionBuilder.fromXDR(res.prepared.toXDR(), Networks.TESTNET);
+  const invoke = decoded.operations[0].func.invokeContract;
+  assert.equal(invoke.functionName.toString(), "fund_with_commitment");
+  assert.equal(scValToNative(invoke.args[2]), BigInt(LOCK_SECS));
+});
+
+test("prepareFund without commitmentLockSecs still calls fund", async () => {
+  const { options } = fixture();
+  const res = await prepareFund(options);
+  const decoded = TransactionBuilder.fromXDR(res.prepared.toXDR(), Networks.TESTNET);
+  const invoke = decoded.operations[0].func.invokeContract;
+  assert.equal(invoke.functionName.toString(), "fund");
+  assert.equal(invoke.args.length, 2);
+});

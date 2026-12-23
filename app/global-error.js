@@ -1,12 +1,27 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { reportError } from "@/lib/observability/reportError";
+import { getDictionary, LOCALE_COOKIE, t } from "@/lib/i18n";
+
+function readLocale() {
+  if (typeof document === "undefined") return "en";
+  const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${LOCALE_COOKIE}=([^;]+)`));
+  return m ? m[1] : "en";
+}
 
 export default function GlobalError({ error, reset }) {
+  const [dict, setDict] = useState(() => getDictionary(readLocale()));
+
   useEffect(() => {
     reportError(error, { boundary: "global" });
   }, [error]);
+
+  useEffect(() => {
+    setDict(getDictionary(readLocale()));
+  }, []);
+
+  const tr = (key) => t(dict, key);
 
   return (
     <html lang="en">
@@ -52,10 +67,10 @@ export default function GlobalError({ error, reset }) {
             ⚠
           </div>
           <h1 style={{ fontSize: "1.5rem", margin: "0 0 8px" }}>
-            Application Error
+            {tr("error.global.title")}
           </h1>
           <p style={{ color: "#9aa3c4", fontSize: "0.95rem", margin: "0 0 24px" }}>
-            A critical system error occurred. You can attempt recovery or return home.
+            {tr("error.global.message")}
           </p>
           <div
             style={{
@@ -80,7 +95,7 @@ export default function GlobalError({ error, reset }) {
                   cursor: "pointer",
                 }}
               >
-                Try again
+                {tr("error.global.tryAgain")}
               </button>
             )}
             <a
@@ -96,7 +111,7 @@ export default function GlobalError({ error, reset }) {
                 textDecoration: "none",
               }}
             >
-              Go home
+              {tr("error.global.goHome")}
             </a>
           </div>
         </div>

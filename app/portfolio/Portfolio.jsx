@@ -5,10 +5,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { listInvoices } from "@/lib/api";
 import { escrowFor } from "@/lib/escrow/registry";
 import { format as formatMinor } from "@/lib/money";
-import { buildPortfolio } from "@/lib/portfolio";
-import { getWalletAddress } from "@/lib/stellar/freighter";
+import { READ_CONCURRENCY, buildMultiPortfolio, mapWithConcurrency } from "@/lib/portfolio";
+import {
+  MAX_ADDRESSES,
+  addAddress,
+  listAddressBook,
+  removeAddress,
+} from "@/lib/addressBook";
+import { LOCAL_DATA_CHANGED_EVENT } from "@/lib/localData";
+import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
 import { readContributionFor, readIsRefundedFor } from "@/lib/stellar/rpc";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
+import { useOptionalWallet } from "@/components/wallet/WalletProvider";
 import StatusBadge from "@/components/StatusBadge";
 
 /**
@@ -31,65 +39,188 @@ async function readPosition(invoice, address, { resolveEscrow, readContribution,
   }
 }
 
+function shortAddress(address) {
+  if (typeof address !== "string") return "";
+  return address.length > 12 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address;
+}
+
 export default function Portfolio({
-  getAddress = getWalletAddress,
+  getAddress = null,
   loadInvoices = listInvoices,
   resolveEscrow = escrowFor,
   readContribution = readContributionFor,
   readRefunded = readIsRefundedFor,
+  listBook = listAddressBook,
+  addBookEntry = addAddress,
+  removeBookEntry = removeAddress,
 }) {
   const t = useT();
   const locale = useLocale();
+  const wallet = useOptionalWallet();
+  const hasWallet = Boolean(wallet);
+  const walletAddress = wallet?.address ?? null;
+
+  const wallet = useOptionalWallet();
+  const resolvedGetAddress = getAddress ?? wallet?.getAddress ?? freighterAdapter.getAddress;
   const [address, setAddress] = useState(undefined); // undefined = checking, null = not connected
-  const [state, setState] = useState({ loading: false, error: false, invoices: [], contributions: {}, refunded: {} });
+  const [book, setBook] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [readings, setReadings] = useState({});
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const [state, setState] = useState({ loadedKey: null, error: false, invoices: [], contributions: {}, refunded: {} });
   const [reloadKey, setReloadKey] = useState(0);
+  const [filter, setFilter] = useState("all");
+  const [draftAddress, setDraftAddress] = useState("");
+  const [draftLabel, setDraftLabel] = useState("");
+  const [bookError, setBookError] = useState(null);
+
+  const loadBook = useCallback(() => {
+    try {
+      setBook(listBook());
+    } catch {
+      setBook([]);
+    }
+  }, [listBook]);
 
   const connect = useCallback(() => {
+    if (wallet?.openPicker) {
+      wallet.openPicker();
+      return;
+    }
     setAddress(undefined);
-    Promise.resolve(getAddress())
+    Promise.resolve(resolvedGetAddress())
       .then((a) => setAddress(a || null))
       .catch(() => setAddress(null));
-  }, [getAddress]);
+  }, [wallet, getAddress]);
 
   useEffect(() => {
-    connect();
-  }, [connect]);
-
-  useEffect(() => {
-    if (!address) return undefined;
+    if (hasWallet) {
+      setAddress(walletAddress);
+      return undefined;
+    }
     let active = true;
-    setState((s) => ({ ...s, loading: true, error: false }));
+    setAddress(undefined);
+    Promise.resolve(getAddress())
+      .then((a) => { if (active) setAddress(a || null); })
+      .catch(() => { if (active) setAddress(null); });
+    return () => { active = false; };
+  }, [hasWallet, walletAddress, getAddress]);
+    let active = true;
+    Promise.resolve(getAddress())
+      .then((a) => {
+        if (active) setAddress(a || null);
+      })
+      .catch(() => {
+        if (active) setAddress(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [resolvedGetAddress]);
+
+  const requestKey = address ? `${address}:${reloadKey}` : null;
+
+  useEffect(() => {
+    loadBook();
+    const onChange = () => loadBook();
+    window.addEventListener(LOCAL_DATA_CHANGED_EVENT, onChange);
+    window.addEventListener("storage", onChange);
+    return () => {
+      window.removeEventListener(LOCAL_DATA_CHANGED_EVENT, onChange);
+      window.removeEventListener("storage", onChange);
+    };
+  }, [loadBook]);
+
+  const trackedEntries = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    if (address) {
+      seen.add(address);
+      list.push({ address, label: "", connected: true });
+    }
+    for (const item of book) {
+      if (seen.has(item.address)) continue;
+      seen.add(item.address);
+      list.push({ address: item.address, label: item.label, connected: false });
+    }
+    return list;
+  }, [address, book]);
+
+  useEffect(() => {
+    if (trackedEntries.length === 0) {
+      setInvoices([]);
+      setReadings({});
+      setLoading(false);
+      setError(false);
+      return undefined;
+    }
+    if (!address || !requestKey) return undefined;
+    let active = true;
+    setLoading(true);
+    setError(false);
 
     (async () => {
       try {
         const res = await loadInvoices();
-        const invoices = Array.isArray(res?.data) ? res.data : [];
-        const positions = await Promise.all(
-          invoices.map((inv) => readPosition(inv, address, { resolveEscrow, readContribution, readRefunded }))
+        const list = Array.isArray(res?.data) ? res.data : [];
+        if (!active) return;
+        const pairs = [];
+        for (const entry of trackedEntries) {
+          for (const inv of list) pairs.push([entry.address, inv]);
+        }
+        const results = await mapWithConcurrency(pairs, READ_CONCURRENCY, ([addr, inv]) =>
+          readPosition(inv, addr, { resolveEscrow, readContribution, readRefunded })
         );
         if (!active) return;
-        const contributions = {};
-        const refunded = {};
-        invoices.forEach((inv, i) => {
-          if (!inv?.id) return;
-          contributions[inv.id] = positions[i].contribution;
-          refunded[inv.id] = positions[i].refunded;
+        const nextReadings = {};
+        for (const entry of trackedEntries) {
+          nextReadings[entry.address] = { contributions: {}, refunded: {} };
+        }
+        pairs.forEach(([addr, inv], i) => {
+          if (!inv?.id || !nextReadings[addr]) return;
+          nextReadings[addr].contributions[inv.id] = results[i].contribution;
+          nextReadings[addr].refunded[inv.id] = results[i].refunded;
         });
-        setState({ loading: false, error: false, invoices, contributions, refunded });
+        setInvoices(list);
+        setReadings(nextReadings);
+        setLoading(false);
+        setState({ loadedKey: requestKey, error: false, invoices, contributions, refunded });
       } catch {
-        if (active) setState({ loading: false, error: true, invoices: [], contributions: {}, refunded: {} });
+        if (active) {
+          setLoading(false);
+          setError(true);
+          setInvoices([]);
+          setReadings({});
+        }
+        if (active) setState({ loadedKey: requestKey, error: true, invoices: [], contributions: {}, refunded: {} });
       }
     })();
 
     return () => {
       active = false;
     };
-  }, [address, loadInvoices, resolveEscrow, readContribution, readRefunded, reloadKey]);
+  }, [trackedEntries, loadInvoices, resolveEscrow, readContribution, readRefunded, reloadKey]);
+  }, [address, requestKey, loadInvoices, resolveEscrow, readContribution, readRefunded]);
 
-  const { rows, totals } = useMemo(
-    () => buildPortfolio({ invoices: state.invoices, contributions: state.contributions, refunded: state.refunded }),
-    [state.invoices, state.contributions, state.refunded]
+  const isLoading = Boolean(address) && state.loadedKey !== requestKey;
+
+  const { rows, perAddress, totals } = useMemo(
+    () => buildMultiPortfolio({ invoices, addresses: trackedEntries, readings }),
+    [invoices, trackedEntries, readings]
   );
+
+  useEffect(() => {
+    if (filter !== "all" && !trackedEntries.some((entry) => entry.address === filter)) {
+      setFilter("all");
+    }
+  }, [filter, trackedEntries]);
+
+  const visibleRows = filter === "all" ? rows : rows.filter((row) => row.address === filter);
+  const visibleTotals =
+    filter === "all"
+      ? totals
+      : perAddress.find((entry) => entry.address === filter)?.totals ?? [];
 
   const money = (minor, currency) => formatMinor(minor, currency, { locale });
   const statusLabel = (status) => {
@@ -97,16 +228,59 @@ export default function Portfolio({
     const translated = t(key);
     return translated === key ? status : translated;
   };
+  const entryLabel = (entry) =>
+    entry.connected ? t("portfolio.addressBook.connected") : entry.label || shortAddress(entry.address);
+  const errorMessage = (code) => {
+    const key = `portfolio.addressBook.error.${String(code || "storage").toLowerCase()}`;
+    const translated = t(key);
+    return translated === key ? t("portfolio.addressBook.error.storage") : translated;
+  };
+
+  const handleAdd = (event) => {
+    event.preventDefault();
+    let result;
+    try {
+      result = addBookEntry(draftAddress, draftLabel);
+    } catch {
+      result = { ok: false, error: "STORAGE", items: book };
+    }
+    if (!result?.ok) {
+      setBookError(result?.error || "STORAGE");
+      return;
+    }
+    setBook(result.items);
+    setDraftAddress("");
+    setDraftLabel("");
+    setBookError(null);
+  };
+
+  const handleRemove = (target) => {
+    let result;
+    try {
+      result = removeBookEntry(target);
+    } catch {
+      result = { ok: false, error: "STORAGE" };
+    }
+    if (result?.ok) {
+      setBook(result.items);
+      setBookError(null);
+    } else {
+      setBookError(result?.error || "STORAGE");
+    }
+  };
+
+  const hasAnyAddress = trackedEntries.length > 0;
 
   let body;
-  if (address === undefined || (address && state.loading)) {
+  if (address === undefined) {
+  if (address === undefined || isLoading) {
     body = (
       <div aria-busy="true" role="status" aria-live="polite">
         <span className="sr-only">{t("portfolio.loading")}</span>
         <div className="skeleton" style={{ minHeight: 160 }} />
       </div>
     );
-  } else if (address === null) {
+  } else if (!hasAnyAddress) {
     body = (
       <div className="card empty-state" style={{ padding: 32, textAlign: "center" }}>
         <h2>{t("portfolio.notConnected.title")}</h2>
@@ -116,7 +290,14 @@ export default function Portfolio({
         </button>
       </div>
     );
-  } else if (state.error) {
+  } else if (loading) {
+    body = (
+      <div aria-busy="true" role="status" aria-live="polite">
+        <span className="sr-only">{t("portfolio.loading")}</span>
+        <div className="skeleton" style={{ minHeight: 160 }} />
+      </div>
+    );
+  } else if (error) {
     body = (
       <div className="notice notice-err" role="alert">
         <p style={{ margin: "0 0 10px" }}>{t("portfolio.error")}</p>
@@ -125,7 +306,7 @@ export default function Portfolio({
         </button>
       </div>
     );
-  } else if (rows.length === 0) {
+  } else if (visibleRows.length === 0) {
     body = (
       <div className="card empty-state" style={{ padding: 32, textAlign: "center" }}>
         <h2>{t("portfolio.empty.title")}</h2>
@@ -138,9 +319,9 @@ export default function Portfolio({
   } else {
     body = (
       <>
-        {totals.length > 0 && (
+        {visibleTotals.length > 0 && (
           <ul className="grid grid-3" aria-label={t("portfolio.totals.label")} style={{ listStyle: "none", padding: 0, marginBottom: 20 }}>
-            {totals.map((total) => (
+            {visibleTotals.map((total) => (
               <li key={total.currency} className="card">
                 <div className="muted" style={{ fontSize: "0.8rem" }}>
                   {t("portfolio.totals.contributed", { currency: total.currency })}
@@ -159,6 +340,7 @@ export default function Portfolio({
             <thead>
               <tr>
                 <th scope="col">{t("portfolio.table.invoice")}</th>
+                <th scope="col">{t("portfolio.table.address")}</th>
                 <th scope="col">{t("portfolio.table.status")}</th>
                 <th scope="col">{t("portfolio.table.contributed")}</th>
                 <th scope="col">{t("portfolio.table.exit")}</th>
@@ -166,9 +348,14 @@ export default function Portfolio({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
+              {visibleRows.map((row) => (
+                <tr key={`${row.address}:${row.id}`}>
                   <th scope="row" className="mono">{row.id}</th>
+                  <td>
+                    <span className="pill" title={row.address}>
+                      {entryLabel({ address: row.address, label: row.label, connected: row.connected })}
+                    </span>
+                  </td>
                   <td>
                     <StatusBadge status={row.status} label={statusLabel(row.status)} />
                   </td>
@@ -203,12 +390,108 @@ export default function Portfolio({
             <h1>{t("portfolio.heading")}</h1>
             <p className="lead">{t("portfolio.lead")}</p>
           </div>
-          {rows.length > 0 && (
-            <span className="pill" aria-live="polite">
-              {t("portfolio.count", { count: rows.length })}
-            </span>
+          {visibleRows.length > 0 && (
+              {t("portfolio.count", { count: visibleRows.length })}
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            {rows.length > 0 && (
+              <span className="pill" aria-live="polite">
+                {t("portfolio.count", { count: rows.length })}
+              </span>
+            )}
+            <Link href="/portfolio/statement" className="btn btn-secondary">
+              {t("portfolio.statementLink")}
+            </Link>
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 20, marginBottom: 20 }}>
+          <h2 style={{ margin: 0, fontSize: "1.1rem" }}>{t("portfolio.addressBook.heading")}</h2>
+          <p className="muted" style={{ margin: "4px 0 12px", fontSize: "0.85rem" }}>
+            {t("portfolio.addressBook.lead")}
+          </p>
+
+          {hasAnyAddress && (
+            <ul style={{ listStyle: "none", padding: 0, margin: "0 0 16px", display: "grid", gap: 8 }}>
+              {trackedEntries.map((entry) => (
+                <li key={entry.address} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <span className="pill" title={entry.address}>{entryLabel(entry)}</span>
+                  <span className="mono muted" style={{ fontSize: "0.78rem" }}>{shortAddress(entry.address)}</span>
+                  <span className="muted" style={{ fontSize: "0.75rem" }}>
+                    {entry.connected ? t("portfolio.addressBook.connected") : t("portfolio.addressBook.watchOnly")}
+                  </span>
+                  {!entry.connected && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      aria-label={t("portfolio.addressBook.removeAria", { address: entry.address })}
+                      onClick={() => handleRemove(entry.address)}
+                    >
+                      {t("portfolio.addressBook.remove")}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <form
+            onSubmit={handleAdd}
+            aria-label={t("portfolio.addressBook.addLabel")}
+            style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}
+          >
+            <label style={{ flex: "1 1 260px", display: "grid", gap: 4 }}>
+              <span className="muted" style={{ fontSize: "0.8rem" }}>{t("portfolio.addressBook.addressLabel")}</span>
+              <input
+                type="text"
+                className="input"
+                value={draftAddress}
+                onChange={(event) => setDraftAddress(event.target.value)}
+                placeholder={t("portfolio.addressBook.addressPlaceholder")}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+            <label style={{ flex: "1 1 180px", display: "grid", gap: 4 }}>
+              <span className="muted" style={{ fontSize: "0.8rem" }}>{t("portfolio.addressBook.labelPlaceholder")}</span>
+              <input
+                type="text"
+                className="input"
+                value={draftLabel}
+                onChange={(event) => setDraftLabel(event.target.value)}
+                placeholder={t("portfolio.addressBook.labelPlaceholder")}
+                maxLength={40}
+              />
+            </label>
+            <button type="submit" className="btn btn-primary">
+              {t("portfolio.addressBook.add")}
+            </button>
+          </form>
+
+          {bookError && (
+            <p className="notice notice-err" role="alert" style={{ marginTop: 10 }}>
+              {errorMessage(bookError)}
+            </p>
+          )}
+
+          <p className="muted" style={{ margin: "10px 0 0", fontSize: "0.78rem" }}>
+            {t("portfolio.addressBook.limit", { max: MAX_ADDRESSES })} {t("portfolio.addressBook.helper")}
+          </p>
+
+          {trackedEntries.length > 1 && (
+            <label style={{ display: "inline-flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: "0.85rem" }}>
+              <span className="muted">{t("portfolio.addressBook.filterLabel")}</span>
+              <select value={filter} onChange={(event) => setFilter(event.target.value)}>
+                <option value="all">{t("portfolio.addressBook.filterAll")}</option>
+                {trackedEntries.map((entry) => (
+                  <option key={entry.address} value={entry.address}>
+                    {entryLabel(entry)}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
         </div>
+
         {body}
       </div>
     </section>
