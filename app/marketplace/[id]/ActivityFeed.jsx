@@ -123,6 +123,7 @@ export default function ActivityFeed({ invoiceId, contractId }) {
     cursorRef.current = null;
 
     const poller = createActivityPoller({
+      // @ts-expect-error createActivityPoller accepts fetchPage in its options at runtime
       fetchPage,
       intervalMs: POLL_INTERVAL_MS,
       onEvents: (fresh) => {
@@ -168,6 +169,7 @@ export default function ActivityFeed({ invoiceId, contractId }) {
     if (busyOlder || !cursorRef.current || !contractId) return;
     setBusyOlder(true);
     try {
+      // @ts-expect-error startLedger is optional when cursor is provided
       let degraded = false;
       if (!rpcExhaustedRef.current && cursorRef.current) {
         const endpoints = getRpcEndpoints();

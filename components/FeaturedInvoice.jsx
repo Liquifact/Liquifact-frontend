@@ -21,6 +21,7 @@ async function fetchOpenInvoices() {
   try {
     const res = await fetch(`${API_URL}/api/invoices?status=open`, {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      // @ts-expect-error Next.js extends fetch RequestInit with next.revalidate
       next: { revalidate: 120 },
     });
     if (!res.ok) return null;

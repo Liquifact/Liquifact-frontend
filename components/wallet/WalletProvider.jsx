@@ -73,6 +73,11 @@ function normalizeSignedResult(result, fallbackAddress) {
 /**
  * Provides multi-wallet adapter state, persisted last-wallet selection,
  * transaction signing, and an accessible WalletPicker dialog.
+ * @param {object} props
+ * @param {any} props.children
+ * @param {readonly import("@/lib/types").WalletAdapter[]} [props.adapters]
+ * @param {string} [props.storageKey]
+ * @param {boolean} [props.renderPicker]
  */
 export function WalletProvider({
   children,

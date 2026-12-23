@@ -54,6 +54,15 @@ function project({ value, currency, yieldBps, days, performanceFeeBps }) {
   return { kind: "ok", payout, gross: payout, fee: null, net: null, profit, days, apr: annualizedRate({ yieldBps, days }) };
 }
 
+/**
+ * @param {object} props
+ * @param {string} [props.amount] - current fund-form amount ("" when empty)
+ * @param {number} props.yieldBps - invoice yield in basis points
+ * @param {string} props.dueDate - invoice due date (ISO date)
+ * @param {import("@/lib/types").Currency} [props.currency] - invoice currency (defaults to USDC)
+ * @param {number} [props.nowMs] - optional clock override for tests
+ */
+export default function YieldCalculator({ amount = "", yieldBps, dueDate, currency = "USDC", nowMs = undefined }) {
 function parseServerQuote(res, { currency, fallbackDays }) {
   const q = res?.data ?? res;
   if (!q || q.principal == null || q.coupon == null) return null;

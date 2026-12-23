@@ -9,6 +9,16 @@ import { expectedPayout } from "@/lib/yield";
 
 /**
  * Dialog displaying simulation results (amount, escrow contract short id,
+ * @param {object} props
+ * @param {boolean} [props.open]
+ * @param {string | number} props.amount
+ * @param {string} [props.currency]
+ * @param {string} props.escrow
+ * @param {string | number | bigint} [props.fee]
+ * @param {string} [props.network]
+ * @param {() => void} [props.onConfirm]
+ * @param {() => void} [props.onCancel]
+ * @param {boolean} [props.busy]
  * estimated fee in XLM, network, and fee-adjusted payout breakdown when available)
  * before the user opens the wallet to sign.
  */

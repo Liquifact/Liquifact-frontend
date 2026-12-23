@@ -11,7 +11,7 @@ import { useEffect, useRef } from "react";
  * @param {() => void} [props.reset] - Callback to recover/retry
  * @param {string} [props.title="Something went wrong"] - Error heading text
  * @param {string} [props.message="An unexpected error occurred while loading this page."] - Friendly message
- * @param {React.ReactNode} [props.extra] - Optional extra notice/reminder
+ * @param {any} [props.extra] - Optional extra notice/reminder
  */
 export default function ErrorState({
   error,

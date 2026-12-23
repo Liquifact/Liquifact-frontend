@@ -13,7 +13,7 @@ import { rich } from "@/lib/i18n/rich";
  * Spendable-balance hint + trustline status for the fund form.
  * @param {object} props
  * @param {string} props.currency - invoice asset code (XLM/USDC/EURC)
- * @param {string} props.address - connected wallet address (null when disconnected)
+ * @param {string | null} props.address - connected wallet address (null when disconnected)
  * @param {string} props.amount - current amount input value
  * @param {function} [props.onUseMax] - called with the spendable amount
  * @param {function} [props.onValidation] - called with { ok, message }
@@ -49,7 +49,7 @@ export default function BalanceHint({ currency, address, amount, onUseMax, onVal
   }, [load]);
 
   const data = state.data;
-  const hasTrustline = data && !data.unfunded && (asset?.type === "native" || data.balances.some((b) => b.code === currency));
+  const hasTrustline = data && !data.unfunded && asset !== "unsupported" && (asset?.type === "native" || data.balances.some((b) => b.code === currency));
   const spendableAmount = data && !data.unfunded
     ? spendable({ balances: data.balances, subentryCount: data.subentryCount, numSponsoring: data.numSponsoring, numSponsored: data.numSponsored, code: currency })
     : null;

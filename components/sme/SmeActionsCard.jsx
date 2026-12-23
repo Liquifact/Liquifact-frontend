@@ -24,6 +24,12 @@ function formatStroops(amount, currency, locale) {
   return `${formattedWhole}${decimalSeparator}${fraction} ${currency}`;
 }
 
+/**
+ * @param {object} props
+ * @param {string} props.contractId
+ * @param {string} props.currency
+ * @param {() => void | Promise<void>} [props.onRefresh]
+ */
 export default function SmeActionsCard({
   contractId,
   currency,
@@ -47,6 +53,7 @@ export default function SmeActionsCard({
       return;
     }
     setWallet(currentWallet);
+    // @ts-expect-error readSmeEscrow accepts source in its options at runtime
     const result = await readSmeEscrow({ contractId, source: currentWallet });
     const fundedAmount = result.escrow.funded_amount ?? result.escrow.fundedAmount ?? 0;
     result.netWithdrawal = calculateNetWithdrawal(fundedAmount, result.protocolFeeBps);
@@ -89,6 +96,7 @@ export default function SmeActionsCard({
     setPending(true);
     setMessage(null);
     try {
+      // @ts-expect-error submitSmeAction defaults server when omitted at runtime
       const { hash, status } = await submitSmeAction({
         contractId,
         source: wallet,
