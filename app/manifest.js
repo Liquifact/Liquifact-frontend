@@ -18,6 +18,18 @@ export default function manifest() {
         icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
       },
       {
+        name: "Portfolio",
+        short_name: "Portfolio",
+        url: "/portfolio",
+        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
+        name: "Watchlist",
+        short_name: "Watchlist",
+        url: "/watchlist",
+        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
         name: "Submit Invoice",
         short_name: "Submit",
         url: "/submit",

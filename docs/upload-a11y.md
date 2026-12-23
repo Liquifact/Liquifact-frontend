@@ -43,7 +43,7 @@ screen readers and automation.
 | Error | `role="alert"`, `aria-live="assertive"` | Invalid type, extension, size, empty file, signature mismatch, read failure, hashing failure |
 
 Error messages come from the `upload.error.*` dictionary keys, so they are localized in
-both English and Spanish.
+English, Spanish and Brazilian Portuguese.
 
 ### Metadata and remove action
 
@@ -117,6 +117,15 @@ after success.
 - The fingerprint is rendered in a monospace element with `word-break: break-all`.
 - The component relies on the shared `.focus-ring` / browser focus styles for visible
   keyboard focus.
+
+## On-chain Document Verification
+
+The on-chain invoice detail page's document verifier follows the same interaction
+contract: its drop zone is a keyboard-activatable button, its file input is labelled
+and hidden from the tab order, validation failures use an assertive alert, and progress
+and match results use a polite live region. The PDF is read and fingerprinted in the
+browser; only contract read calls are made to load the attestation log. The log is
+inside a native `<details>` disclosure and uses table captions and scoped column headers.
 
 ---
 
