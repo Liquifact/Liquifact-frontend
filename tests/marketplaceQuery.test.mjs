@@ -8,8 +8,10 @@ import assert from "node:assert/strict";
 import {
   parseQuery,
   serializeQuery,
+  toApiParams,
   applyQuery,
   DEFAULTS,
+  SORT_OPTIONS,
   DUE_WINDOW_OPTIONS,
 } from "../lib/marketplaceQuery.js";
 
@@ -217,6 +219,100 @@ describe("serializeQuery", () => {
 
   test("omits the default cards view", () => {
     assert.equal(serializeQuery({ ...DEFAULTS, view: "cards" }), "");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// toApiParams — server-side query mapping
+// ---------------------------------------------------------------------------
+describe("toApiParams", () => {
+  // Fix the clock to 2026-11-01 00:00:00 UTC (same NOW used by the due-filter
+  // tests) so the translated due bounds are deterministic.
+  const NOW = Date.UTC(2026, 10, 1);
+
+  test("maps status, currency and minYieldBps to the backend names", () => {
+    const params = toApiParams(
+      { ...DEFAULTS, status: "open", currency: "USDC", minYieldBps: 700 },
+      NOW,
+    );
+    assert.equal(params.status, "open");
+    assert.equal(params.currency, "USDC");
+    assert.equal(params.minYieldBps, 700);
+  });
+
+  test("omits unset filters (empty status/currency, zero min yield)", () => {
+    const params = toApiParams({ ...DEFAULTS }, NOW);
+    assert.ok(!("status" in params), "status should be omitted");
+    assert.ok(!("currency" in params), "currency should be omitted");
+    assert.ok(!("minYieldBps" in params), "minYieldBps should be omitted");
+    assert.ok(!("dueBefore" in params), "dueBefore should be omitted");
+    assert.ok(!("dueAfter" in params), "dueAfter should be omitted");
+  });
+
+  test("always sends sort and limit (pageSize)", () => {
+    const params = toApiParams({ ...DEFAULTS, sort: "yield_desc" }, NOW);
+    assert.equal(params.sort, "yield_desc");
+    assert.equal(params.limit, DEFAULTS.pageSize);
+  });
+
+  test("maps every sort in SORT_OPTIONS unchanged", () => {
+    for (const o of SORT_OPTIONS) {
+      const params = toApiParams({ ...DEFAULTS, sort: o.value }, NOW);
+      assert.equal(params.sort, o.value, `sort ${o.value}`);
+    }
+  });
+
+  test("translates the due window into inclusive UTC dueBefore/dueAfter", () => {
+    // Relative to 2026-11-01:
+    //   day 14 = 2026-11-15, day 15 = 2026-11-16
+    //   day 30 = 2026-12-01, day 31 = 2026-12-02
+    //   day 90 = 2027-01-30, day 91 = 2027-01-31
+    assert.deepEqual(toApiParams({ ...DEFAULTS, due: "lte14" }, NOW), {
+      dueBefore: "2026-11-15",
+      sort: DEFAULTS.sort,
+      limit: DEFAULTS.pageSize,
+    });
+    assert.deepEqual(toApiParams({ ...DEFAULTS, due: "15to30" }, NOW), {
+      dueAfter: "2026-11-16",
+      dueBefore: "2026-12-01",
+      sort: DEFAULTS.sort,
+      limit: DEFAULTS.pageSize,
+    });
+    assert.deepEqual(toApiParams({ ...DEFAULTS, due: "31to90" }, NOW), {
+      dueAfter: "2026-12-02",
+      dueBefore: "2027-01-30",
+      sort: DEFAULTS.sort,
+      limit: DEFAULTS.pageSize,
+    });
+    assert.deepEqual(toApiParams({ ...DEFAULTS, due: "gt90" }, NOW), {
+      dueAfter: "2027-01-31",
+      sort: DEFAULTS.sort,
+      limit: DEFAULTS.pageSize,
+    });
+  });
+
+  test("maps every non-empty DUE_WINDOW_OPTIONS value to at least one bound", () => {
+    for (const o of DUE_WINDOW_OPTIONS) {
+      const params = toApiParams({ ...DEFAULTS, due: o.value }, NOW);
+      if (o.value === "") {
+        assert.ok(!("dueBefore" in params) && !("dueAfter" in params), "any → no due bounds");
+      } else {
+        assert.ok(
+          "dueBefore" in params || "dueAfter" in params,
+          `due=${o.value} should map to a bound`,
+        );
+      }
+    }
+  });
+
+  test("excludes the client-side search text (q)", () => {
+    const params = toApiParams({ ...DEFAULTS, q: "north" }, NOW);
+    assert.ok(!("q" in params), "q must stay client-side");
+  });
+
+  test("due bounds are relative to the injected clock", () => {
+    const LATER = Date.UTC(2026, 10, 8); // 2026-11-08
+    assert.equal(toApiParams({ ...DEFAULTS, due: "lte14" }, LATER).dueBefore, "2026-11-22");
   });
 });
 

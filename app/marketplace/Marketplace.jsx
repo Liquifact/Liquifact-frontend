@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import OfflineNotice from "@/components/pwa/OfflineNotice";
 import InvoiceCard from "@/components/InvoiceCard";
 import InvoiceTable from "@/components/InvoiceTable";
-import { listInvoices } from "@/lib/api";
+import { queryInvoices } from "@/lib/api";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { computeListMedians } from "@/lib/risk";
 import { MAX_COMPARE, serializeCompareIds } from "@/lib/compare";
@@ -29,7 +29,6 @@ import {
   SORT_OPTIONS,
   STATUSES,
   VIEW_STORAGE_KEY,
-  applyQuery,
   parseQuery,
   serializeQuery,
 } from "@/lib/marketplaceQuery";
@@ -78,16 +77,26 @@ export default function MarketplaceClient() {
   // Parse URL → filter state
   const urlState = parseQuery(searchParams);
 
+  // Latest filter state for the async page fetches (avoids stale closures).
+  const urlStateRef = useRef(urlState);
+  useEffect(() => {
+    urlStateRef.current = urlState;
+  });
+
   // Local search input value (debounced before syncing to URL)
   const [searchInput, setSearchInput] = useState(urlState.q);
   const debouncedSearch = useDebounce(searchInput, 250);
   const searchRef = useRef(null);
 
-  // Master invoice list — fetched once
-  const [fetchState, setFetchState] = useState({
+  // Server-paged invoice list: accumulated pages + the cursor for the next one.
+  const [query, setQuery] = useState({
     loading: true,
-    data: [],
+    loadingMore: false,
     offline: false,
+    stale: false,
+    cachedAt: null,
+    invoices: [],
+    nextCursor: null,
   });
 
   const [showOnboardNotice, setShowOnboardNotice] = useState(false);
@@ -111,19 +120,40 @@ export default function MarketplaceClient() {
     });
   }, []);
 
+  // Server-side filters that require a fresh query. Search (`q`) is excluded —
+  // it stays client-side over the loaded pages — as are `view` and the
+  // superseded `page` param, since paging is driven by the cursor.
+  const serverKey = [
+    urlState.status,
+    urlState.currency,
+    urlState.minYieldBps,
+    urlState.sort,
+    urlState.due,
+  ].join("|");
+
+  // Load the first page whenever the server-side filters change, resetting the
+  // accumulated list and cursor ("replace the list").
   useEffect(() => {
     let alive = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Initial invoice list fetch on mount
-    setFetchState((s) => ({ ...s, loading: true }));
-    // Fetch the full list once — filter client-side
-    listInvoices().then((r) => {
-      // Keep cache metadata (stale / cachedAt) for the offline notice.
-      if (alive) setFetchState({ loading: false, ...r, data: r.data || [] });
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset + refetch when the server filters change
+    setQuery((s) => ({ ...s, loading: true, loadingMore: false }));
+    queryInvoices(urlStateRef.current, { limit: DEFAULTS.pageSize }).then((r) => {
+      if (!alive) return;
+      setQuery({
+        loading: false,
+        loadingMore: false,
+        offline: r.offline,
+        stale: r.stale,
+        cachedAt: r.cachedAt ?? null,
+        invoices: r.data || [],
+        nextCursor: r.nextCursor ?? null,
+      });
     });
     return () => {
       alive = false;
     };
-  }, []); // intentionally empty — one fetch for the lifetime of the component
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverKey]);
 
   // Sync debounced search → URL (router.replace to not pollute history)
   useEffect(() => {
@@ -192,26 +222,47 @@ export default function MarketplaceClient() {
     return () => document.removeEventListener("keydown", handler);
   }, []);
 
-  // Apply filters/sort/pagination on the already-fetched list
-  const { items, total, pages, from, to } = applyQuery(fetchState.data, urlState);
+  // Load more: request the next page with the cursor from the previous response
+  // and append it (server paging). Search stays client-side over loaded pages.
+  function handleLoadMore() {
+    const cursor = query.nextCursor;
+    if (query.loadingMore || !cursor) return;
+    setQuery((s) => ({ ...s, loadingMore: true }));
+    queryInvoices(urlStateRef.current, { cursor, limit: DEFAULTS.pageSize }).then((r) => {
+      setQuery((s) => ({
+        ...s,
+        loadingMore: false,
+        offline: s.offline || r.offline,
+        stale: s.stale || r.stale,
+        cachedAt: s.cachedAt ?? r.cachedAt ?? null,
+        invoices: [...s.invoices, ...(r.data || [])],
+        nextCursor: r.nextCursor ?? null,
+      }));
+    });
+  }
 
-  // Clamp page if URL has a page beyond range (replace without adding history entry)
-  useEffect(() => {
-    if (!fetchState.loading && urlState.page > pages && pages > 0) {
-      const next = { ...urlState, page: pages };
-      const qs = serializeQuery(next);
-      router.replace(`/marketplace${qs ? `?${qs}` : ""}`, { scroll: false });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchState.loading, pages, urlState.page]);
+  // Client-side search over the loaded pages (the API has no search endpoint).
+  const visible = useMemo(() => {
+    const needle = urlState.q.toLowerCase();
+    if (!needle) return query.invoices;
+    return query.invoices.filter(
+      (inv) =>
+        (inv.id ?? "").toLowerCase().includes(needle) ||
+        (inv.sme ?? "").toLowerCase().includes(needle) ||
+        (inv.debtor ?? "").toLowerCase().includes(needle),
+    );
+  }, [query.invoices, urlState.q]);
+
+  const shown = visible.length;
+  const hasMore = query.nextCursor != null;
 
   // Risk-band medians are computed once per dataset (#1384).
-  const medians = useMemo(() => computeListMedians(fetchState.data), [fetchState.data]);
+  const medians = useMemo(() => computeListMedians(query.invoices), [query.invoices]);
 
   // Build currency options from loaded data
   const currencies = [
     "",
-    ...Array.from(new Set(fetchState.data.map((i) => i.currency).filter(Boolean))).sort(),
+    ...Array.from(new Set(query.invoices.map((i) => i.currency).filter(Boolean))).sort(),
   ];
 
   const isFiltered =
@@ -220,12 +271,13 @@ export default function MarketplaceClient() {
     urlState.minYieldBps !== DEFAULTS.minYieldBps ||
     urlState.q !== DEFAULTS.q ||
     urlState.sort !== DEFAULTS.sort ||
+    // @ts-expect-error urlState includes due from marketplaceQuery at runtime
     urlState.due !== DEFAULTS.due;
 
-  // CSV export (#1387): every invoice matching the current filters, across pages.
-  const exportRows = applyQuery(fetchState.data, { ...urlState, page: 1, pageSize: Math.max(1, fetchState.data.length) }).items;
-  const canExport = !fetchState.loading && exportRows.length > 0;
-  const exportLabel = fetchState.offline ? "Export CSV (demo data)" : "Export CSV";
+  // CSV export (#1387): the invoices currently shown (all loaded pages, search applied).
+  const exportRows = visible;
+  const canExport = !query.loading && exportRows.length > 0;
+  const exportLabel = query.offline ? "Export CSV (demo data)" : "Export CSV";
 
   function handleExport() {
     if (!canExport) return;
@@ -313,7 +365,7 @@ export default function MarketplaceClient() {
               onClick={handleExport}
               disabled={!canExport}
               aria-describedby="csv-export-status"
-              title={fetchState.offline ? "Export the demo invoices currently shown" : "Export the invoices currently shown"}
+              title={query.offline ? "Export the demo invoices currently shown" : "Export the invoices currently shown"}
             >
               {exportLabel}
             </button>
@@ -417,6 +469,7 @@ export default function MarketplaceClient() {
             <select
               id="mq-due"
               className="mq-select"
+              // @ts-expect-error urlState includes due from marketplaceQuery at runtime
               value={urlState.due}
               onChange={(e) => pushFilter({ due: e.target.value })}
               aria-label={t("marketplace.dueWindow.label")}
@@ -438,29 +491,31 @@ export default function MarketplaceClient() {
         </div>
 
         {/* ---- Offline notice ---- */}
-        <OfflineNotice {...fetchState} />
+        <OfflineNotice offline={query.offline} stale={query.stale} cachedAt={query.cachedAt} />
 
         {/* ---- Result count (aria-live for async announcements) ---- */}
-        {!fetchState.loading && (
+        {!query.loading && (
           <p
             className="mq-count muted"
             aria-live="polite"
             aria-atomic="true"
           >
-            {total === 0
+            {shown === 0
               ? "No invoices match these filters"
-              : `Showing ${from}–${to} of ${total} invoice${total !== 1 ? "s" : ""}`}
+              : hasMore
+                ? `Showing ${shown} invoice${shown !== 1 ? "s" : ""} — more available`
+                : `Showing 1–${shown} of ${shown} invoice${shown !== 1 ? "s" : ""}`}
           </p>
         )}
 
         {/* ---- Invoice grid ---- */}
-        {fetchState.loading ? (
+        {query.loading ? (
           <div className="grid grid-3">
             {[0, 1, 2].map((i) => (
               <div key={i} className="skeleton" />
             ))}
           </div>
-        ) : items.length === 0 ? (
+        ) : visible.length === 0 ? (
           <div className="card center">
             <h2>{isFiltered ? "No invoices match these filters" : t("marketplace.empty.title")}</h2>
             <p className="muted">
@@ -489,14 +544,14 @@ export default function MarketplaceClient() {
         ) : (
           urlState.view === "table" ? (
             <InvoiceTable
-              invoices={items}
+              invoices={visible}
               sort={urlState.sort}
               onSortChange={(sort) => pushFilter({ sort })}
               medians={medians}
             />
           ) : (
             <div className="grid grid-3">
-              {items.map((inv) => (
+              {visible.map((inv) => (
                 <InvoiceCard
                   key={inv.id}
                   invoice={inv}
@@ -510,39 +565,19 @@ export default function MarketplaceClient() {
           )
         )}
 
-        {/* ---- Pagination ---- */}
-        {!fetchState.loading && pages > 1 && (
-          <nav className="mq-pagination" aria-label="Pagination">
+        {/* ---- Load more (server cursor pagination) ---- */}
+        {!query.loading && hasMore && visible.length > 0 && (
+          <div className="mq-load-more" style={{ display: "flex", justifyContent: "center", marginTop: 24 }}>
             <button
-              className="btn btn-ghost mq-page-btn"
-              disabled={urlState.page <= 1}
-              onClick={() => pushFilter({ page: urlState.page - 1 })}
-              aria-label="Previous page"
+              type="button"
+              className="btn btn-primary"
+              onClick={handleLoadMore}
+              disabled={query.loadingMore}
+              aria-busy={query.loadingMore || undefined}
             >
-              ← Prev
+              {query.loadingMore ? "Loading…" : "Load more"}
             </button>
-
-            {Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
-              <button
-                key={p}
-                className={`btn mq-page-btn ${p === urlState.page ? "btn-primary" : "btn-ghost"}`}
-                aria-current={p === urlState.page ? "page" : undefined}
-                onClick={() => pushFilter({ page: p })}
-                aria-label={`Page ${p}`}
-              >
-                {p}
-              </button>
-            ))}
-
-            <button
-              className="btn btn-ghost mq-page-btn"
-              disabled={urlState.page >= pages}
-              onClick={() => pushFilter({ page: urlState.page + 1 })}
-              aria-label="Next page"
-            >
-              Next →
-            </button>
-          </nav>
+          </div>
         )}
         {/* ---- Sticky compare bar ---- */}
         {selectedIds.length > 0 && (

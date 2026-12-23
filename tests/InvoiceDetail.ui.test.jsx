@@ -10,14 +10,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InvoiceDetail from "@/app/marketplace/[id]/InvoiceDetail";
 import { TxTrackerProvider } from "@/components/TxTrackerProvider.jsx";
 
-const { apiMock } = vi.hoisted(() => {
+const { apiMock, readerMocks } = vi.hoisted(() => {
   const apiMock = {
     getInvoice: vi.fn(),
     fundInvoice: vi.fn(),
     listInvoices: vi.fn(),
     getEscrowLive: vi.fn(),
   };
-  return { apiMock };
+  const readerMocks = {
+    tokenCheck: vi.fn(),
+    useFundingTokenCheck: vi.fn(),
+    fundersTable: vi.fn(),
+    activityFeed: vi.fn(),
+  };
+  return { apiMock, readerMocks };
 });
 
 vi.mock("@/lib/api", () => ({
@@ -39,14 +45,31 @@ vi.mock("@/components/NotificationsProvider", () => ({
   useNotifications: () => ({ follow: vi.fn(), unfollow: vi.fn(), isFollowing: () => false }),
 }));
 vi.mock("@/components/escrow/TokenCheck", () => ({
-  default: () => null,
-  useFundingTokenCheck: () => ({ loading: false, ok: true, reason: "match" }),
+  default: (props) => {
+    readerMocks.tokenCheck(props);
+    return null;
+  },
+  useFundingTokenCheck: (...args) => {
+    readerMocks.useFundingTokenCheck(...args);
+    return { loading: false, ok: true, reason: "match" };
+  },
 }));
 vi.mock("@/lib/escrow/constraints", async (original) => ({ ...(await original()), loadConstraints: vi.fn(() => new Promise(() => {})) }));
+vi.mock("@/lib/escrow/fees", async (original) => ({ ...(await original()), loadFees: vi.fn(() => new Promise(() => {})) }));
 vi.mock("@/components/wallet/BalanceHint", () => ({ default: () => null }));
-vi.mock("@/components/escrow/FundersTable", () => ({ default: () => null }));
+vi.mock("@/components/escrow/FundersTable", () => ({
+  default: (props) => {
+    readerMocks.fundersTable(props);
+    return null;
+  },
+}));
 vi.mock("@/components/invest/ExitPanel", () => ({ default: () => null }));
-vi.mock("@/app/marketplace/[id]/ActivityFeed", () => ({ default: () => null }));
+vi.mock("@/app/marketplace/[id]/ActivityFeed", () => ({
+  default: (props) => {
+    readerMocks.activityFeed(props);
+    return null;
+  },
+}));
 vi.mock("@/components/sme/SmeActionsCard", () => ({ default: () => null }));
 
 // Mock next/link to render simple <a> tag
@@ -106,6 +129,58 @@ describe("InvoiceDetail escrow resolution and ContractCard integration", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("passes the invoice's resolved escrow contract to every on-chain reader", async () => {
+    const previousRegistry = process.env.NEXT_PUBLIC_ESCROW_REGISTRY;
+    process.env.NEXT_PUBLIC_ESCROW_REGISTRY = JSON.stringify({ INV_REGISTRY: ALT_CONTRACT });
+    try {
+      const loadConstraintsFn = vi.fn().mockResolvedValue({
+        minContributionFloor: null,
+        maxPerInvestorCap: null,
+        remainingCapacity: null,
+        fundingDeadline: null,
+        paused: false,
+        legalHold: false,
+        status: 0,
+        contribution: null,
+        errors: [],
+      });
+      apiMock.getInvoice.mockResolvedValueOnce({
+        data: {
+          id: "INV_REGISTRY",
+          sme: "Registry Escrow Ltd",
+          debtor: "Globex Retail",
+          amount: 100,
+          currency: "USDC",
+          fundedAmount: 0,
+          yieldBps: 700,
+          dueDate: "2027-02-01",
+          status: "open",
+          onChain: true,
+        },
+      });
+
+      render(<InvoiceDetail id="INV_REGISTRY" loadConstraintsFn={loadConstraintsFn} />, { wrapper: TxTrackerProvider });
+
+      await waitFor(() => expect(screen.getByText("Registry Escrow Ltd")).toBeInTheDocument());
+      await waitFor(() => expect(loadConstraintsFn).toHaveBeenCalledWith({ contractId: ALT_CONTRACT }));
+
+      expect(readerMocks.fundersTable).toHaveBeenCalledWith(
+        expect.objectContaining({ contractId: ALT_CONTRACT, currency: "USDC" })
+      );
+      expect(readerMocks.activityFeed).toHaveBeenCalledWith(
+        expect.objectContaining({ invoiceId: "INV_REGISTRY", contractId: ALT_CONTRACT })
+      );
+      expect(readerMocks.useFundingTokenCheck).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "INV_REGISTRY" }),
+        expect.objectContaining({ enabled: true, contractId: ALT_CONTRACT })
+      );
+      expect(screen.getByText(ALT_CONTRACT)).toBeInTheDocument();
+    } finally {
+      if (previousRegistry === undefined) delete process.env.NEXT_PUBLIC_ESCROW_REGISTRY;
+      else process.env.NEXT_PUBLIC_ESCROW_REGISTRY = previousRegistry;
+    }
+  });
+
   it("renders ContractCard when invoice carries an explicit valid contractId", async () => {
     apiMock.getInvoice.mockResolvedValueOnce({
       data: {
@@ -162,6 +237,11 @@ describe("InvoiceDetail escrow resolution and ContractCard integration", () => {
     const warning = screen.getByRole("alert");
     expect(warning).toBeInTheDocument();
     expect(warning).toHaveTextContent("On-chain contract not registered for this invoice");
+    expect(warning).toHaveTextContent(/funding is disabled/i);
+
+    // The fund form is disabled rather than falling back to the shared contract.
+    expect(screen.getByRole("button", { name: "Sign & fund" })).toBeDisabled();
+    expect(screen.getByLabelText("Amount (USDC)")).toBeDisabled();
 
     // ContractCard must NOT be rendered
     expect(
