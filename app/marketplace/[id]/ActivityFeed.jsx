@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NETWORK } from "@/lib/config";
+import { listEscrowEvents } from "@/lib/api";
+import { escrowFor } from "@/lib/escrow/registry";
+import { NETWORK } from "@/lib/config";
 import { CONTRACT_ID, NETWORK, explorerTxUrl } from "@/lib/config";
 import { getRpcEndpoints, withFailover } from "@/lib/stellar/rpc";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
@@ -10,11 +13,13 @@ import {
   eventMatchesInvoice,
   fetchEscrowActivity,
   latestLedger,
+  mergeActivity,
 } from "@/lib/escrow-activity";
 
 const POLL_INTERVAL_MS = 15000;
 const INITIAL_LEDGER_WINDOW = 1000;
 const ACTIVITY_ERROR_CODES = new Set(["network", "http", "invalidResponse", "rpc", "invalidLedger"]);
+const BACKEND_PAGE_LIMIT = 50;
 
 function displayValue(value) {
   if (typeof value === "bigint") return value.toString();
@@ -23,21 +28,17 @@ function displayValue(value) {
   catch { return String(value); }
 }
 
-function mergeNew(incoming, existing) {
-  const ids = new Set(existing.map((event) => event.id).filter(Boolean));
-  return [...incoming.filter((event) => !event.id || !ids.has(event.id)), ...existing];
-}
-
-function appendUnique(existing, incoming) {
-  const ids = new Set(existing.map((event) => event.id).filter(Boolean));
-  return [...existing, ...incoming.filter((event) => !event.id || !ids.has(event.id))];
-}
-
+export default function ActivityFeed({ invoiceId, contractId }) {
 export default function ActivityFeed({ invoiceId, contractId }) {
   const locale = useLocale();
   const t = useT();
+  const resolvedContractId = contractId || escrowFor({ id: invoiceId })?.contractId || null;
   const [events, setEvents] = useState([]);
   const [cursor, setCursor] = useState(null);
+  const [backendCursor, setBackendCursor] = useState(null);
+  const [rpcExhausted, setRpcExhausted] = useState(false);
+  const [backendDone, setBackendDone] = useState(false);
+  const [historySource, setHistorySource] = useState(null);
   const [status, setStatus] = useState("loading");
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
@@ -45,6 +46,9 @@ export default function ActivityFeed({ invoiceId, contractId }) {
   const [busyOlder, setBusyOlder] = useState(false);
   const pollerRef = useRef(null);
   const cursorRef = useRef(null);
+  const backendCursorRef = useRef(null);
+  const rpcExhaustedRef = useRef(false);
+  const fallbackTriggeredRef = useRef(false);
   const loadedRef = useRef(false);
   const translateRef = useRef(t);
   translateRef.current = t;
@@ -57,22 +61,52 @@ export default function ActivityFeed({ invoiceId, contractId }) {
       : Math.max(1, (await withFailover("rpc", (rpcUrl) => latestLedger(rpcUrl), { endpoints })) - INITIAL_LEDGER_WINDOW);
     const page = await withFailover("rpc", (rpcUrl) => fetchEscrowActivity({
       rpcUrl,
+      contractId: resolvedContractId,
       contractId,
       cursor: pageCursor,
       startLedger,
     }), { endpoints });
     cursorRef.current = page.cursor || pageCursor || null;
+    if (!page.cursor) {
+      rpcExhaustedRef.current = true;
+      setRpcExhausted(true);
+    }
     return {
       events: page.events.filter((event) => eventMatchesInvoice(event, invoiceId)),
       cursor: page.cursor,
     };
+  }, [resolvedContractId, invoiceId]);
+
+  const loadBackendPage = useCallback(async ({ degraded = false } = {}) => {
+    if (!resolvedContractId) return 0;
+    const page = await listEscrowEvents({
+      contractId: resolvedContractId,
+      after: backendCursorRef.current || undefined,
+      limit: BACKEND_PAGE_LIMIT,
+    });
+    const raw = Array.isArray(page?.data) ? page.data : Array.isArray(page?.events) ? page.events : [];
+    const matching = mergeActivity([], raw).filter((event) => eventMatchesInvoice(event, invoiceId));
+    backendCursorRef.current = page?.nextCursor ?? null;
+    setBackendCursor(backendCursorRef.current);
+    setBackendDone(!backendCursorRef.current);
+    if (matching.length) setEvents((current) => mergeActivity(current, matching));
+    setHistorySource(degraded ? "degraded" : "backend");
+    return matching.length;
+  }, [resolvedContractId, invoiceId]);
   }, [invoiceId, contractId]);
 
+    backendCursorRef.current = null;
+    rpcExhaustedRef.current = false;
+    fallbackTriggeredRef.current = false;
   const [prevInvoiceId, setPrevInvoiceId] = useState(invoiceId);
   if (prevInvoiceId !== invoiceId) {
     setPrevInvoiceId(invoiceId);
     setEvents([]);
     setCursor(null);
+    setBackendCursor(null);
+    setRpcExhausted(false);
+    setBackendDone(false);
+    setHistorySource(null);
     setLastUpdated(null);
     setAnnouncement("");
     if (!contractId) {
@@ -96,7 +130,7 @@ export default function ActivityFeed({ invoiceId, contractId }) {
           setAnnouncement(translateRef.current("activity.announcement", { count: fresh.length }));
         }
         loadedRef.current = true;
-        setEvents((current) => mergeNew(fresh, current));
+        setEvents((current) => mergeActivity(fresh, current));
       },
       onStatus: ({ cursor: nextCursor, lastUpdated: stamp }) => {
         if (nextCursor) {
@@ -110,6 +144,14 @@ export default function ActivityFeed({ invoiceId, contractId }) {
       onError: (err) => {
         setError(err);
         setStatus("error");
+        if (!rpcExhaustedRef.current) {
+          rpcExhaustedRef.current = true;
+          setRpcExhausted(true);
+        }
+        if (!fallbackTriggeredRef.current) {
+          fallbackTriggeredRef.current = true;
+          loadBackendPage({ degraded: true }).catch(() => {});
+        }
       },
     });
     pollerRef.current = poller;
@@ -118,24 +160,45 @@ export default function ActivityFeed({ invoiceId, contractId }) {
       poller.stop();
       pollerRef.current = null;
     };
+  }, [fetchPage, loadBackendPage]);
   }, [fetchPage, contractId]);
 
   async function loadOlder() {
+    if (busyOlder) return;
     if (busyOlder || !cursorRef.current || !contractId) return;
     setBusyOlder(true);
     try {
-      const endpoints = getRpcEndpoints();
-      const page = await withFailover("rpc", (rpcUrl) => fetchEscrowActivity({
-        rpcUrl,
+      let degraded = false;
+      if (!rpcExhaustedRef.current && cursorRef.current) {
+        const endpoints = getRpcEndpoints();
+        try {
+          const page = await withFailover("rpc", (rpcUrl) => fetchEscrowActivity({
+            rpcUrl,
+            contractId: resolvedContractId,
+            cursor: cursorRef.current,
+          }), { endpoints });
+          const matching = page.events.filter((event) => eventMatchesInvoice(event, invoiceId));
+          if (matching.length) setEvents((current) => mergeActivity(current, matching));
+          if (page.events.length > 0 && page.cursor) {
+            cursorRef.current = page.cursor;
+            setCursor(page.cursor);
+            return;
+          }
+          rpcExhaustedRef.current = true;
+          setRpcExhausted(true);
+          cursorRef.current = null;
+          setCursor(null);
+        } catch {
+          rpcExhaustedRef.current = true;
+          setRpcExhausted(true);
+          cursorRef.current = null;
+          setCursor(null);
+          degraded = true;
+        }
         contractId,
-        cursor: cursorRef.current,
-      }), { endpoints });
-      const matching = page.events.filter((event) => eventMatchesInvoice(event, invoiceId));
-      if (page.cursor) {
-        cursorRef.current = page.cursor;
-        setCursor(page.cursor);
       }
-      setEvents((current) => appendUnique(current, matching));
+      await loadBackendPage({ degraded });
+      setError(null);
     } catch (err) {
       setError(err);
     } finally {
@@ -148,6 +211,8 @@ export default function ActivityFeed({ invoiceId, contractId }) {
     setError(null);
     pollerRef.current?.pollNow();
   }
+
+  const canLoadOlder = Boolean(cursor || backendCursor || (rpcExhausted && !backendDone));
 
   return (
     <section className="card" aria-labelledby="invoice-activity-title">
@@ -187,6 +252,16 @@ export default function ActivityFeed({ invoiceId, contractId }) {
           ))}
         </ol>
       ) : null}
+      {historySource === "degraded" ? (
+        <p role="status" className="notice notice-warn" data-activity-source="backend-degraded">
+          Degraded source: live RPC is unavailable; showing archived history from the backend indexer.
+        </p>
+      ) : historySource === "backend" ? (
+        <p className="muted" data-activity-source="backend">
+          Older activity loaded from the backend archive.
+        </p>
+      ) : null}
+      {canLoadOlder && <button className="btn btn-ghost" onClick={loadOlder} disabled={busyOlder}>{busyOlder ? "Loading…" : "Load older activity"}</button>}
       {cursor && <button className="btn btn-ghost" onClick={loadOlder} disabled={busyOlder}>
         {busyOlder ? t("activity.loadingOlder") : t("activity.loadOlder")}
       </button>}

@@ -785,6 +785,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
             {contractId && <div style={{ marginTop: 20 }}><DocumentVerifier contractId={contractId} /></div>}
           </>
         )}
+        {inv.onChain && <div style={{ marginTop: 20 }}><ActivityFeed invoiceId={inv.id} contractId={contractId} /></div>}
         {inv.onChain && contractId && (
           <div style={{ marginTop: 20 }}>
             <ActivityFeed invoiceId={inv.id} contractId={contractId} />
