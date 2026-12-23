@@ -16,6 +16,9 @@ import React from "react";
 import { vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import LifecycleTimeline from "@/components/invoice/LifecycleTimeline";
+import { I18nProvider } from "@/lib/i18n/I18nProvider";
+import { getDictionary } from "@/lib/i18n";
+import { formatDate } from "@/lib/format";
 
 // Fixed "now" = 2026-10-24T12:00:00Z
 const NOW_MS = Date.UTC(2026, 9, 24, 12, 0, 0);
@@ -305,5 +308,96 @@ describe("LifecycleTimeline — step content", () => {
 
     const settledStep = screen.getByTestId("timeline-step-settled");
     expect(settledStep).toHaveAttribute("data-state", "current");
+  });
+
+  it("renders an expired step in place of funded when escrow is_funding_expired is true", () => {
+    const pastDeadlineMs = NOW_MS - 2 * 86400_000;
+    renderTimeline(
+      { status: "Open", dueDate: FUTURE_DUE },
+      { funding_deadline: Math.floor(pastDeadlineMs / 1000), is_funding_expired: true }
+    );
+
+    const expiredStep = screen.getByTestId("timeline-step-expired");
+    expect(expiredStep).toBeInTheDocument();
+    expect(expiredStep).toHaveAttribute("data-state", "terminal");
+    expect(screen.getByTestId("expired-badge")).toHaveTextContent(/expired/i);
+    expect(screen.queryByTestId("timeline-step-funded")).not.toBeInTheDocument();
+  });
+});
+
+// ─── funding deadline extensions ─────────────────────────────────────────────
+
+describe("LifecycleTimeline — funding deadline extensions", () => {
+  const DEADLINE_SEC = Math.floor(Date.UTC(2026, 10, 5, 0, 0, 0) / 1000);
+  const ORIG_DEADLINE_SEC = Math.floor(Date.UTC(2026, 9, 20, 0, 0, 0) / 1000);
+  const ORIG_ISO = new Date(ORIG_DEADLINE_SEC * 1000).toISOString();
+
+  it("renders the extension note with plural count and original deadline when count > 1", () => {
+    renderTimeline(
+      { status: "Open", dueDate: FUTURE_DUE },
+      {
+        funding_deadline: DEADLINE_SEC,
+        funding_deadline_extensions: { count: 2, original_deadline: ORIG_DEADLINE_SEC },
+      }
+    );
+
+    const note = screen.getByTestId("deadline-extensions-note");
+    expect(note).toBeInTheDocument();
+    expect(note).toHaveTextContent(`Extended 2 times, originally ${formatDate(ORIG_ISO, "en")}`);
+  });
+
+  it("renders singular phrasing when count is 1", () => {
+    renderTimeline(
+      { status: "Open", dueDate: FUTURE_DUE },
+      {
+        funding_deadline: DEADLINE_SEC,
+        funding_deadline_extensions: { count: 1, original_deadline: ORIG_DEADLINE_SEC },
+      }
+    );
+
+    const note = screen.getByTestId("deadline-extensions-note");
+    expect(note).toHaveTextContent(`Extended 1 time, originally ${formatDate(ORIG_ISO, "en")}`);
+  });
+
+  it("formats the original deadline with the active locale (es)", () => {
+    render(
+      <I18nProvider locale="es" dict={getDictionary("es")}>
+        <LifecycleTimeline
+          invoice={{ status: "Open", dueDate: FUTURE_DUE }}
+          escrow={{
+            funding_deadline: DEADLINE_SEC,
+            funding_deadline_extensions: { count: 2, original_deadline: ORIG_DEADLINE_SEC },
+          }}
+          _nowMs={NOW_MS}
+        />
+      </I18nProvider>
+    );
+
+    const note = screen.getByTestId("deadline-extensions-note");
+    expect(note).toHaveTextContent(`Prorrogado 2 veces, originalmente ${formatDate(ORIG_ISO, "es")}`);
+  });
+
+  it("does not render an extension note when count is 0", () => {
+    renderTimeline(
+      { status: "Open", dueDate: FUTURE_DUE },
+      {
+        funding_deadline: DEADLINE_SEC,
+        funding_deadline_extensions: { count: 0, original_deadline: ORIG_DEADLINE_SEC },
+      }
+    );
+
+    expect(screen.queryByTestId("deadline-extensions-note")).not.toBeInTheDocument();
+  });
+
+  it("does not render an extension note when extensions read is null", () => {
+    renderTimeline(
+      { status: "Open", dueDate: FUTURE_DUE },
+      {
+        funding_deadline: DEADLINE_SEC,
+        funding_deadline_extensions: null,
+      }
+    );
+
+    expect(screen.queryByTestId("deadline-extensions-note")).not.toBeInTheDocument();
   });
 });

@@ -117,6 +117,25 @@ stable `Idempotency-Key` header, and never when the body cannot be replayed.
 report `Retrying with updated account…` through `onStatus`. Other errors,
 rejected signatures, and a second stale-sequence failure are never retried.
 
+**Review-step funding flow.** Funding through the review step follows this path:
+
+1. `prepareFund` (`lib/stellar/fund.js`) simulates and prepares the transaction,
+   emitting status via `onStatus`.
+2. The review dialog (`components/invest/TxReview.jsx`) displays amount,
+   escrow, estimated fee, and network before the wallet opens.
+3. `useOnChainFund.confirm()` (`lib/hooks/useOnChainFund.js`) calls
+   `signAndSubmit` with the prepared transaction and the wallet's `signTransaction`.
+4. `signAndSubmit` optionally retries once on a stale sequence number (`tx_bad_seq`)
+   by calling `prepareFund` again (fresh account sequence, possibly updated fee)
+   and re‑signing; the status `"Retrying with updated account…"` is emitted
+   during the retry. Non-sequence errors, cancellations, and a second bad‑sequence
+   failure are never retried.
+
+**Wallet fallback.** Without a `WalletProvider` (isolated renders, embeds),
+`useOnChainFund` falls back to `freighterAdapter` (`lib/stellar/wallet/freighter-adapter.js`);
+the hook and `app/marketplace/[id]/InvoiceDetail.jsx` both use this fallback when no
+wallet is connected.
+
 ---
 
 ## Where state lives

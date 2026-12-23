@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTxTracker } from "./TxTrackerProvider.jsx";
 import { explorerTxUrl, shortAddress } from "@/lib/stellar/index.js";
 import { formatDate } from "@/lib/format.js";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 import CopyButton from "./CopyButton.jsx";
 
 const STATUS_LABELS = {
@@ -24,7 +25,7 @@ const STATUS_CLASSES = {
 /**
  * Format relative time (e.g., "2 min ago", "just now")
  */
-function formatRelativeTime(timestamp) {
+function formatRelativeTime(timestamp, locale) {
   const now = Date.now();
   const diffMs = now - timestamp;
   const diffSec = Math.floor(diffMs / 1000);
@@ -36,7 +37,7 @@ function formatRelativeTime(timestamp) {
   if (diffMin < 60) return `${diffMin} min ago`;
   if (diffHour < 24) return `${diffHour} hr ago`;
   if (diffDay < 7) return `${diffDay} day ago`;
-  return formatDate(new Date(timestamp).toISOString());
+  return formatDate(new Date(timestamp).toISOString(), locale);
 }
 
 /**
@@ -458,6 +459,7 @@ export default function TxActivityButton() {
 }
 
 function TxListItem({ tx, index, focused, onFocus, onBlur }) {
+  const locale = useLocale();
   const statusClass = STATUS_CLASSES[tx.status] || "tx-status-unknown";
   const statusLabel = STATUS_LABELS[tx.status] || "Unknown";
   const explorerUrl = explorerTxUrl(tx.hash);
@@ -476,7 +478,7 @@ function TxListItem({ tx, index, focused, onFocus, onBlur }) {
         <div className="tx-item-label">{tx.label}</div>
         <div className="tx-item-meta">
           {tx.invoiceId && <span className="tx-item-invoice">Invoice: {tx.invoiceId}</span>}
-          <span className="tx-item-time">{formatRelativeTime(tx.createdAt)}</span>
+          <span className="tx-item-time">{formatRelativeTime(tx.createdAt, locale)}</span>
           <span className="tx-item-hash">{shortHash}</span>
         </div>
         <div className="tx-item-actions">

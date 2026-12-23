@@ -14,7 +14,7 @@ export const STATUS_META = {
 const CHAIN_META = { label: "On-chain", labelKey: "status.onChain", icon: "⛓", tone: "chain" };
 const STATUS_BY_CODE = { 0: "open", 1: "funded", 2: "settled", 3: "withdrawn", 4: "cancelled" };
 
-export default function StatusBadge({ status, kind = "status", live = false, label }) {
+export default function StatusBadge({ status = undefined, kind = "status", live = false, label = undefined }) {
   const t = useT();
   const normalizedStatus = String(status ?? "").toLowerCase();
   const statusKey = STATUS_BY_CODE[normalizedStatus] || normalizedStatus;

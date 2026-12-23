@@ -2,11 +2,25 @@
 
 import { useEffect, useRef } from "react";
 import { formatStroops } from "@/lib/stellar/amount";
-import { shortAddress } from "@/lib/format";
+import { bpsToPercent, shortAddress } from "@/lib/format";
+import { useT } from "@/lib/i18n/I18nProvider";
+import * as money from "@/lib/money";
+import { expectedPayout } from "@/lib/yield";
 
 /**
  * Dialog displaying simulation results (amount, escrow contract short id,
- * estimated fee in XLM, and network) before the user opens the wallet to sign.
+ * @param {object} props
+ * @param {boolean} [props.open]
+ * @param {string | number} props.amount
+ * @param {string} [props.currency]
+ * @param {string} props.escrow
+ * @param {string | number | bigint} [props.fee]
+ * @param {string} [props.network]
+ * @param {() => void} [props.onConfirm]
+ * @param {() => void} [props.onCancel]
+ * @param {boolean} [props.busy]
+ * estimated fee in XLM, network, and fee-adjusted payout breakdown when available)
+ * before the user opens the wallet to sign.
  */
 export default function TxReview({
   open = true,
@@ -15,10 +29,15 @@ export default function TxReview({
   escrow,
   fee,
   network = "testnet",
+  yieldBps = null,
+  fees = null,
+  feeError = null,
+  commitmentLockSecs,
   onConfirm,
   onCancel,
   busy = false,
 }) {
+  const t = useT();
   const cancelBtnRef = useRef(null);
 
   useEffect(() => {
@@ -45,6 +64,21 @@ export default function TxReview({
   const displayFee = typeof fee === "string" && fee.includes("XLM")
     ? fee
     : formatStroops(fee ?? "100", "XLM");
+
+  const performanceFeeBps = fees?.performanceFeeBps ?? null;
+  let payoutBreakdown = null;
+  if (yieldBps !== null && yieldBps !== undefined && amount !== undefined && amount !== null) {
+    const rawAmount = String(amount).replace(new RegExp(`\\s*${currency}$`), "").trim();
+    try {
+      if (performanceFeeBps !== null) {
+        payoutBreakdown = expectedPayout({ amount: rawAmount, yieldBps, performanceFeeBps, currency });
+      } else if (feeError) {
+        payoutBreakdown = { gross: expectedPayout({ amount: rawAmount, yieldBps, currency }), fee: null, net: null };
+      }
+    } catch {
+      payoutBreakdown = null;
+    }
+  }
 
   return (
     <div
@@ -112,7 +146,45 @@ export default function TxReview({
           <dd style={{ margin: 0, textAlign: "right", textTransform: "capitalize" }} data-testid="review-network">
             {network}
           </dd>
+
+          {payoutBreakdown && (
+            <>
+              <dt className="muted">{t("fees.grossPayout")}</dt>
+              <dd style={{ margin: 0, textAlign: "right" }} data-testid="review-gross-payout">
+                {money.format(payoutBreakdown.gross, currency, { maxFractionDigits: 7 })}
+              </dd>
+
+              {payoutBreakdown.net !== null && (
+                <>
+                  <dt className="muted">{t("fees.performanceFee")} ({bpsToPercent(performanceFeeBps)})</dt>
+                  <dd style={{ margin: 0, textAlign: "right" }} data-testid="review-performance-fee">
+                    -{money.format(payoutBreakdown.fee, currency, { maxFractionDigits: 7 })}
+                  </dd>
+
+                  <dt className="muted">{t("fees.netPayout")}</dt>
+                  <dd style={{ margin: 0, fontWeight: 600, textAlign: "right" }} data-testid="review-net-payout">
+                    {money.format(payoutBreakdown.net, currency, { maxFractionDigits: 7 })}
+                  </dd>
+                </>
+              )}
+            </>
+          )}
+
+          {commitmentLockSecs > 0 && (
+            <>
+              <dt className="muted">Lock period</dt>
+              <dd style={{ margin: 0, fontWeight: 600, textAlign: "right" }} data-testid="review-lock">
+                {Math.round(commitmentLockSecs / 86400)} days
+              </dd>
+            </>
+          )}
         </dl>
+
+        {feeError && payoutBreakdown?.net === null && (
+          <p className="muted" role="status" data-testid="review-fee-error" style={{ marginTop: "-12px", marginBottom: "18px", fontSize: "0.85rem" }}>
+            {t("fees.loadError")}
+          </p>
+        )}
 
         <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
           <button
