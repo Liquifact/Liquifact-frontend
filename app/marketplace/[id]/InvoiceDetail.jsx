@@ -844,7 +844,9 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 feeError={fees.error}
                 commitmentLockSecs={chain.review.commitmentLockSecs}
                 commitmentLockSecs={chain.review.commitmentLockSecs}
+                expiresAt={chain.review.expiresAt}
                 onConfirm={handleConfirmReview}
+                onRefresh={chain.refreshQuote}
                 onCancel={chain.cancel}
                 busy={chain.busy}
               />

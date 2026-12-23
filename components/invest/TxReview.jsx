@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatStroops } from "@/lib/stellar/amount";
 import { bpsToPercent, shortAddress } from "@/lib/format";
 import { useT } from "@/lib/i18n/I18nProvider";
 import * as money from "@/lib/money";
 import { expectedPayout } from "@/lib/yield";
+
+function formatRemaining(ms) {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
 
 /**
  * Dialog displaying simulation results (amount, escrow contract short id,
@@ -34,12 +41,24 @@ export default function TxReview({
   feeError = null,
   commitmentLockSecs,
   commitmentLockSecs,
+  expiresAt,
   onConfirm,
+  onRefresh,
   onCancel,
   busy = false,
 }) {
   const t = useT();
   const cancelBtnRef = useRef(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!open || !expiresAt) return undefined;
+    setNow(Date.now());
+    const id = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [open, expiresAt]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -65,6 +84,8 @@ export default function TxReview({
   const displayFee = typeof fee === "string" && fee.includes("XLM")
     ? fee
     : formatStroops(fee ?? "100", "XLM");
+  const remainingMs = expiresAt ? Math.max(0, expiresAt - now) : null;
+  const expired = Boolean(expiresAt && remainingMs <= 0);
 
   const performanceFeeBps = fees?.performanceFeeBps ?? null;
   let payoutBreakdown = null;
@@ -188,6 +209,23 @@ export default function TxReview({
               </dd>
             </>
           )}
+
+          {expiresAt ? (
+            <>
+              <dt className="muted">Quote Expires</dt>
+              <dd
+                style={{
+                  margin: 0,
+                  fontWeight: 600,
+                  textAlign: "right",
+                  color: expired ? "var(--danger, #f87171)" : undefined,
+                }}
+                data-testid="review-expiry"
+              >
+                {expired ? "Expired" : `in ${formatRemaining(remainingMs)}`}
+              </dd>
+            </>
+          ) : null}
         </dl>
 
         {feeError && payoutBreakdown?.net === null && (
@@ -206,14 +244,25 @@ export default function TxReview({
           >
             Cancel
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={onConfirm}
-            disabled={busy}
-          >
-            {busy ? "Signing…" : "Confirm & Sign"}
-          </button>
+          {expired ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={onRefresh}
+              disabled={busy}
+            >
+              {busy ? "Refreshing…" : "Refresh quote"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={onConfirm}
+              disabled={busy}
+            >
+              {busy ? "Signing…" : "Confirm & Sign"}
+            </button>
+          )}
         </div>
       </div>
     </div>
