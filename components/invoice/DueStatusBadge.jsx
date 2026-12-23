@@ -23,6 +23,7 @@ export function dueStatusLabelKey(status) {
  * as a secondary cue only.
  */
 export default function DueStatusBadge({ invoice, nowMs, expired = false }) {
+export default function DueStatusBadge({ invoice, nowMs = undefined }) {
   const t = useT();
   const isOpen = String(invoice?.status ?? "").toLowerCase() === "open";
   const isExpired =

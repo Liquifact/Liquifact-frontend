@@ -169,3 +169,31 @@ test("CLI exits 0 when chunks pass budget and exits non-zero when a budget is ex
     },
   );
 });
+
+// ── Detail route budget lowered for issue #1652 ───────────────────────────
+
+test("bundle-budgets.json defines the marketplace detail route budget", () => {
+  const budgets = JSON.parse(fs.readFileSync(budgetsFilePath, "utf8"));
+  assert.ok(
+    "app/marketplace/[id]/page" in budgets.routes,
+    "must define a budget for the marketplace detail route"
+  );
+  assert.ok(
+    budgets.routes["app/marketplace/[id]/page"] > 0,
+    "detail route budget must be positive"
+  );
+});
+
+test("detail route budget is lower than marketplace list budget after SDK deferral", () => {
+  const budgets = JSON.parse(fs.readFileSync(budgetsFilePath, "utf8"));
+  const detailBudget = budgets.routes["app/marketplace/[id]/page"];
+  const listBudget = budgets.routes["app/marketplace/page"];
+  assert.ok(
+    typeof detailBudget === "number" && typeof listBudget === "number",
+    "both budgets must be numbers"
+  );
+  assert.ok(
+    detailBudget < listBudget,
+    `detail budget (${detailBudget}) should be less than list budget (${listBudget}) after lazy-loading the Stellar SDK`
+  );
+});

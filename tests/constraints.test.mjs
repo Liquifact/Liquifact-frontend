@@ -111,6 +111,7 @@ test("loadConstraints maps getters and decodes the summary", async () => {
     get_max_per_investor_cap: null,
     get_remaining_funding_capacity: 700n * XLM,
     get_funding_deadline: null,
+    get_funding_deadline_extensions: { count: 2, original_deadline: 1_700_000_000 },
     is_funding_expired: false,
     get_contribution: 5n * XLM,
   };
@@ -124,6 +125,7 @@ test("loadConstraints maps getters and decodes the summary", async () => {
   assert.equal(c.maxPerInvestorCap, null);
   assert.equal(c.remainingCapacity, 700n * XLM);
   assert.equal(c.fundingDeadline, null);
+  assert.deepEqual(c.fundingDeadlineExtensions, { count: 2, originalDeadline: 1_700_000_000 });
   assert.equal(c.expired, false);
   assert.equal(c.paused, false);
   assert.equal(c.legalHold, false);
@@ -144,6 +146,58 @@ test("loadConstraints without an investor skips get_contribution", async () => {
   assert.ok(!calls.includes("get_contribution"));
 });
 
+test("loadConstraints reads timing getters only for paused and legally held escrows", async () => {
+  const calls = [];
+  const call = async ({ method }) => {
+    calls.push(method);
+    if (method === "get_escrow_summary") {
+      return { escrow: { status: 0 }, paused: true, legal_hold: true };
+    }
+    if (method === "get_pause_remaining_secs") return 120;
+    if (method === "get_legal_hold_clearable_at") return NOW + 3600;
+    return null;
+  };
+  const c = await loadConstraints({ call });
+  assert.equal(c.pauseRemainingSecs, 120);
+  assert.equal(c.legalHoldClearableAt, NOW + 3600);
+  assert.ok(calls.includes("get_pause_remaining_secs"));
+  assert.ok(calls.includes("get_legal_hold_clearable_at"));
+
+  const inactiveCalls = [];
+  const inactive = await loadConstraints({
+    call: async ({ method }) => {
+      inactiveCalls.push(method);
+      if (method === "get_escrow_summary") {
+        return { escrow: { status: 0 }, paused: false, legal_hold: false };
+      }
+      return null;
+    },
+  });
+  assert.equal(inactive.pauseRemainingSecs, null);
+  assert.equal(inactive.legalHoldClearableAt, null);
+  assert.ok(!inactiveCalls.includes("get_pause_remaining_secs"));
+  assert.ok(!inactiveCalls.includes("get_legal_hold_clearable_at"));
+});
+
+test("loadConstraints leaves timing fields null when their getters fail", async () => {
+  const call = async ({ method }) => {
+    if (method === "get_escrow_summary") {
+      return { escrow: { status: 0 }, paused: true, legal_hold: true };
+    }
+    if (method === "get_pause_remaining_secs" || method === "get_legal_hold_clearable_at") {
+      throw new Error("HostError: unknown entrypoint");
+    }
+    return null;
+  };
+  const c = await loadConstraints({ call });
+  assert.equal(c.pauseRemainingSecs, null);
+  assert.equal(c.legalHoldClearableAt, null);
+  assert.deepEqual(c.errors.map(({ method }) => method), [
+    "get_pause_remaining_secs",
+    "get_legal_hold_clearable_at",
+  ]);
+});
+
 test("loadConstraints with one failing getter returns a partial result with errors", async () => {
   const call = async ({ method }) => {
     if (method === "get_remaining_funding_capacity") throw new Error("HostError: unknown entrypoint");
@@ -161,6 +215,55 @@ test("loadConstraints with one failing getter returns a partial result with erro
   assert.equal(c.errors[0].method, "get_remaining_funding_capacity");
   // capacity unknown -> capacity check cannot fail
   assert.equal(validateContribution(10n ** 18n, c, { nowSeconds: NOW }).ok, true);
+});
+
+test("loadConstraints leaves fundingDeadlineExtensions null when getter fails", async () => {
+  const call = async ({ method }) => {
+    if (method === "get_funding_deadline_extensions") throw new Error("HostError: unknown entrypoint");
+    if (method === "get_escrow_summary") return { escrow: { status: 0 }, paused: false, legal_hold: false };
+    if (method === "get_funding_deadline") return 1_800_000_000;
+    return null;
+  };
+  const c = await loadConstraints({ call });
+  assert.equal(c.fundingDeadline, 1_800_000_000);
+  assert.equal(c.fundingDeadlineExtensions, null);
+  assert.equal(c.errors.length, 1);
+  assert.equal(c.errors[0].method, "get_funding_deadline_extensions");
+});
+
+// ── Pure module has zero SDK import (issue #1652) ─────────────────────────
+
+test("validate.js does not import from @stellar/stellar-sdk or stellar/rpc", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const { dirname, join } = await import("node:path");
+  const __dir = dirname(fileURLToPath(import.meta.url));
+  const raw = readFileSync(join(__dir, "../lib/escrow/validate.js"), "utf8");
+  // Strip block and line comments before scanning for import paths.
+  const src = raw
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/[^\n]*/g, "");
+  assert.ok(
+    !src.includes("@stellar/stellar-sdk"),
+    "validate.js must not import @stellar/stellar-sdk"
+  );
+  assert.ok(
+    !src.includes("../stellar/rpc"),
+    "validate.js must not import from lib/stellar/rpc"
+  );
+  assert.ok(
+    !src.includes("../stellar/fund"),
+    "validate.js must not import from lib/stellar/fund"
+  );
+});
+
+test("pure helpers are importable from validate.js without SDK", async () => {
+  const { validateContribution, maxFillAmount, remainingCapRoom, CODES } =
+    await import("../lib/escrow/validate.js");
+  assert.equal(typeof validateContribution, "function");
+  assert.equal(typeof maxFillAmount, "function");
+  assert.equal(typeof remainingCapRoom, "function");
+  assert.ok(CODES.PAUSED && CODES.NOT_OPEN && CODES.BELOW_FLOOR);
 });
 
 test("loadConstraints exposes expired: true when is_funding_expired returns true and null on failure", async () => {
