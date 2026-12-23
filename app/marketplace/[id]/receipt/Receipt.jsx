@@ -4,12 +4,16 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getInvoice } from "@/lib/api";
 import { NETWORK } from "@/lib/config";
-import { formatDate, shortAddress } from "@/lib/format";
+import { bpsToPercent, formatDate, shortAddress } from "@/lib/format";
+import { useT } from "@/lib/i18n/I18nProvider";
 import { buildReceipt } from "@/lib/receipt";
 import { getWalletAddress } from "@/lib/stellar/freighter";
 import { getDefaultStore } from "@/lib/stellar/txStore";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 
 export default function Receipt({ invoiceId, txHash }) {
+  const t = useT();
+  const locale = useLocale();
   const [state, setState] = useState({ loading: true, receipt: null });
 
   useEffect(() => {
@@ -40,6 +44,7 @@ export default function Receipt({ invoiceId, txHash }) {
         invoice: invRes?.data || null,
         investor: wallet,
         network: NETWORK,
+        locale,
       });
 
       setState({ loading: false, receipt });
@@ -49,7 +54,7 @@ export default function Receipt({ invoiceId, txHash }) {
     return () => {
       alive = false;
     };
-  }, [invoiceId, txHash]);
+  }, [invoiceId, txHash, locale]);
 
   if (state.loading) {
     return (
@@ -106,7 +111,7 @@ export default function Receipt({ invoiceId, txHash }) {
             <div style={{ textAlign: "right" }}>
               <span className="badge">{receipt.network}</span>
               <div className="muted" style={{ fontSize: "0.85rem", marginTop: 6 }}>
-                Issued {formatDate(receipt.issuedAt)}
+                Issued {formatDate(receipt.issuedAt, locale)}
               </div>
             </div>
           </header>
@@ -128,7 +133,7 @@ export default function Receipt({ invoiceId, txHash }) {
               </div>
               <div>
                 <span className="k">Confirmed at</span>
-                {formatDate(receipt.confirmedAt)}
+                {formatDate(receipt.confirmedAt, locale)}
               </div>
               {receipt.investor && (
                 <div style={{ gridColumn: "1 / -1" }}>
@@ -178,6 +183,26 @@ export default function Receipt({ invoiceId, txHash }) {
                 <span className="k">Due date</span>
                 {receipt.dueDateFormatted}
               </div>
+              {receipt.netYieldFormatted && (
+                <>
+                  <div data-testid="receipt-gross-payout">
+                    <span className="k">{t("fees.grossPayout")}</span>
+                    {receipt.grossPayoutFormatted}
+                  </div>
+                  <div data-testid="receipt-performance-fee">
+                    <span className="k">{t("fees.performanceFee")} ({bpsToPercent(receipt.performanceFeeBps)})</span>
+                    -{receipt.performanceFeeFormatted}
+                  </div>
+                  <div data-testid="receipt-net-yield">
+                    <span className="k">{t("fees.netYield")}</span>
+                    <strong>{receipt.netYieldFormatted}</strong>
+                  </div>
+                  <div data-testid="receipt-net-payout">
+                    <span className="k">{t("fees.netPayout")}</span>
+                    <strong>{receipt.netPayoutFormatted}</strong>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

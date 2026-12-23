@@ -14,18 +14,16 @@ import {
   parseCompareIds,
   serializeCompareIds,
 } from "@/lib/compare";
-import { bpsToPercent, formatAmount, formatDate } from "@/lib/format";
+import { bpsToPercent, formatAmount, formatDate, formatPercentPoints } from "@/lib/format";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { computeListMedians } from "@/lib/risk";
 
-function formatDaysToDue(days) {
+/** Render the "days to due" cell text for the active locale and plural count. */
+function formatDaysToDue(t, days) {
   if (days === null || days === undefined) return "—";
-  if (days < 0) {
-    const overdue = Math.abs(days);
-    return `Overdue (${overdue}d)`;
-  }
-  if (days === 0) return "Due today";
-  return `${days} day${days === 1 ? "" : "s"}`;
+  if (days < 0) return t("compare.days.overdue", { count: Math.abs(days) });
+  if (days === 0) return t("compare.days.today");
+  return t("compare.days.remaining", { count: days });
 }
 
 export default function CompareTable() {
@@ -102,12 +100,12 @@ export default function CompareTable() {
       const url = typeof window !== "undefined" ? window.location.href : "";
       if (url && navigator?.clipboard?.writeText) {
         await navigator.clipboard.writeText(url);
-        setCopyStatus("Comparison link copied to clipboard.");
+        setCopyStatus(t("compare.copy.success"));
       } else {
-        setCopyStatus("Copy the URL from your browser address bar to share.");
+        setCopyStatus(t("compare.copy.fallback"));
       }
     } catch {
-      setCopyStatus("Could not copy link. Copy the URL from your address bar.");
+      setCopyStatus(t("compare.copy.error"));
     }
   }
 
@@ -117,19 +115,19 @@ export default function CompareTable() {
         <div className="compare-header">
           <div>
             <Link href="/marketplace" className="muted" style={{ fontSize: "0.9rem" }}>
-              ← Back to marketplace
+              {t("compare.back")}
             </Link>
             <h1 style={{ fontSize: "clamp(1.6rem,3.5vw,2.3rem)", margin: "8px 0 6px" }}>
-              Compare Invoices
+              {t("compare.title")}
             </h1>
             <p className="lead" style={{ margin: 0 }}>
-              Side-by-side comparison of yield, tenor, remaining capacity, funding progress, and risk.
+              {t("compare.lead")}
             </p>
           </div>
           {comparison.items.length > 0 && (
             <div className="compare-header-actions">
               <button type="button" className="btn btn-ghost" onClick={handleCopyLink}>
-                Copy share link
+                {t("compare.copyLink")}
               </button>
             </div>
           )}
@@ -138,6 +136,7 @@ export default function CompareTable() {
         <div
           role="status"
           aria-live="polite"
+          aria-label={t("compare.copy.status")}
           className="muted"
           style={{ fontSize: "0.85rem", minHeight: "1.25em", marginTop: 8, marginBottom: 12 }}
         >
@@ -148,15 +147,13 @@ export default function CompareTable() {
 
         {!fetchState.loading && unknownIds.length > 0 && (
           <div className="notice notice-warn" role="status" style={{ marginBottom: 16 }}>
-            Unknown invoice ID{unknownIds.length === 1 ? "" : "s"} ignored:{" "}
-            <strong>{unknownIds.join(", ")}</strong>
+            {t("compare.unknownIds", { count: unknownIds.length, ids: unknownIds.join(", ") })}
           </div>
         )}
 
         {!fetchState.loading && comparison.mixedCurrencies && (
           <div className="notice" role="status" style={{ marginBottom: 16 }}>
-            Selected invoices use different currencies ({comparison.currencies.join(", ")}).
-            Best-value highlights are disabled across different currencies.
+            {t("compare.mixedCurrencies", { currencies: comparison.currencies.join(", ") })}
           </div>
         )}
 
@@ -164,24 +161,21 @@ export default function CompareTable() {
           <div className="skeleton" style={{ height: 260 }} />
         ) : comparison.items.length === 0 ? (
           <div className="card center" style={{ padding: 36 }}>
-            <h2>No invoices selected to compare</h2>
-            <p className="muted">
-              Select up to {MAX_COMPARE} invoices in the marketplace to compare them side by side.
-            </p>
+            <h2>{t("compare.empty.title")}</h2>
+            <p className="muted">{t("compare.empty.body", { max: MAX_COMPARE })}</p>
             <Link href="/marketplace" className="btn btn-primary" style={{ marginTop: 12 }}>
-              Browse marketplace
+              {t("compare.empty.cta")}
             </Link>
           </div>
         ) : (
           <div className="compare-table-wrap">
             <table className="compare-table">
               <caption className="sr-only">
-                Side-by-side comparison of {comparison.items.length} selected invoice
-                {comparison.items.length === 1 ? "" : "s"}
+                {t("compare.caption", { count: comparison.items.length })}
               </caption>
               <thead>
                 <tr>
-                  <th scope="col" className="compare-metric-col">Metric</th>
+                  <th scope="col" className="compare-metric-col">{t("compare.metricColumn")}</th>
                   {comparison.items.map((item) => (
                     <th key={item.id} scope="col" className="compare-invoice-col">
                       <div className="compare-col-head">
@@ -198,9 +192,9 @@ export default function CompareTable() {
                           type="button"
                           className="btn btn-ghost compare-remove-btn"
                           onClick={() => handleRemove(item.id)}
-                          aria-label={`Remove ${item.id} from comparison`}
+                          aria-label={t("compare.removeAria", { id: item.id })}
                         >
-                          Remove
+                          {t("compare.remove")}
                         </button>
                       </div>
                     </th>
@@ -209,7 +203,7 @@ export default function CompareTable() {
               </thead>
               <tbody>
                 <tr>
-                  <th scope="row">Status</th>
+                  <th scope="row">{t("compare.row.status")}</th>
                   {comparison.items.map((item) => (
                     <td key={item.id}>
                       <StatusBadge
@@ -221,7 +215,7 @@ export default function CompareTable() {
                 </tr>
 
                 <tr>
-                  <th scope="row">{t("invoice.faceValue")}</th>
+                  <th scope="row">{t("compare.row.faceValue")}</th>
                   {comparison.items.map((item) => (
                     <td key={item.id}>
                       {formatAmount(item.invoice.amount, item.invoice.currency, locale)}
@@ -230,27 +224,27 @@ export default function CompareTable() {
                 </tr>
 
                 <tr>
-                  <th scope="row">{t("invoice.yield")}</th>
+                  <th scope="row">{t("compare.row.yield")}</th>
                   {comparison.items.map((item, idx) => {
                     const cell = rowMap.yield?.cells[idx];
                     return (
                       <td key={item.id} className={cell?.best ? "compare-cell-best" : undefined}>
                         <span>{bpsToPercent(item.invoice.yieldBps, locale)}</span>
-                        {cell?.best && <span className="compare-best-badge">Best</span>}
+                        {cell?.best && <span className="compare-best-badge">{t("compare.best")}</span>}
                       </td>
                     );
                   })}
                 </tr>
 
                 <tr>
-                  <th scope="row">Days to due</th>
+                  <th scope="row">{t("compare.row.daysToDue")}</th>
                   {comparison.items.map((item, idx) => {
                     const cell = rowMap.daysToDue?.cells[idx];
                     return (
                       <td key={item.id} className={cell?.best ? "compare-cell-best" : undefined}>
                         <div>
-                          <span>{formatDaysToDue(item.daysToDue)}</span>
-                          {cell?.best && <span className="compare-best-badge">Best</span>}
+                          <span>{formatDaysToDue(t, item.daysToDue)}</span>
+                          {cell?.best && <span className="compare-best-badge">{t("compare.best")}</span>}
                         </div>
                         <div className="muted" style={{ fontSize: "0.82rem" }}>
                           {formatDate(item.invoice.dueDate, locale)}
@@ -261,7 +255,7 @@ export default function CompareTable() {
                 </tr>
 
                 <tr>
-                  <th scope="row">Remaining capacity</th>
+                  <th scope="row">{t("compare.row.remainingCapacity")}</th>
                   {comparison.items.map((item, idx) => {
                     const cell = rowMap.remainingCapacity?.cells[idx];
                     return (
@@ -269,17 +263,19 @@ export default function CompareTable() {
                         <span>
                           {formatAmount(item.remainingCapacity, item.invoice.currency, locale)}
                         </span>
-                        {cell?.best && <span className="compare-best-badge">Best</span>}
+                        {cell?.best && <span className="compare-best-badge">{t("compare.best")}</span>}
                       </td>
                     );
                   })}
                 </tr>
 
                 <tr>
-                  <th scope="row">{t("invoice.funded")}</th>
+                  <th scope="row">{t("compare.row.funded")}</th>
                   {comparison.items.map((item) => (
                     <td key={item.id}>
-                      <div style={{ marginBottom: 6, fontWeight: 600 }}>{item.fundedPct}%</div>
+                      <div style={{ marginBottom: 6, fontWeight: 600 }}>
+                        {formatPercentPoints(item.fundedPct, locale)}
+                      </div>
                       <FundingProgress
                         funded={item.invoice.fundedAmount}
                         target={item.invoice.amount}
@@ -291,7 +287,7 @@ export default function CompareTable() {
                 </tr>
 
                 <tr>
-                  <th scope="row">Risk band</th>
+                  <th scope="row">{t("compare.row.riskBand")}</th>
                   {comparison.items.map((item, idx) => {
                     const cell = rowMap.riskBand?.cells[idx];
                     return (
@@ -306,7 +302,7 @@ export default function CompareTable() {
                           ) : (
                             <span className="muted">—</span>
                           )}
-                          {cell?.best && <span className="compare-best-badge">Best</span>}
+                          {cell?.best && <span className="compare-best-badge">{t("compare.best")}</span>}
                         </div>
                       </td>
                     );
@@ -314,13 +310,13 @@ export default function CompareTable() {
                 </tr>
 
                 <tr>
-                  <th scope="row">Backing</th>
+                  <th scope="row">{t("compare.row.backing")}</th>
                   {comparison.items.map((item) => (
                     <td key={item.id}>
                       {item.invoice.onChain ? (
                         <StatusBadge kind="chain" label={t("invoice.onChain")} />
                       ) : (
-                        <span className="muted">Off-chain</span>
+                        <span className="muted">{t("compare.offChain")}</span>
                       )}
                     </td>
                   ))}

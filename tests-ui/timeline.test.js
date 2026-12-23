@@ -435,3 +435,85 @@ describe("formatRelative", () => {
     expect(result.length).toBeGreaterThan(0);
   });
 });
+
+// ─── buildTimeline: funding deadline extensions ──────────────────────────────
+
+describe("buildTimeline — funding deadline extensions", () => {
+  const DEADLINE_SEC = Math.floor(Date.UTC(2026, 10, 5, 0, 0, 0) / 1000);
+  const ORIG_DEADLINE_SEC = Math.floor(Date.UTC(2026, 9, 20, 0, 0, 0) / 1000);
+
+  it("attaches extensions to funding_deadline step when count > 0", () => {
+    const steps = buildTimeline({
+      invoice: { status: "Open", dueDate: DUE_FUTURE_STR },
+      escrow: {
+        funding_deadline: DEADLINE_SEC,
+        funding_deadline_extensions: { count: 2, original_deadline: ORIG_DEADLINE_SEC },
+      },
+      nowMs: NOW_MS,
+    });
+
+    const fd = steps.find((s) => s.id === "funding_deadline");
+    expect(fd.extensions).toBeDefined();
+    expect(fd.extensions.count).toBe(2);
+    expect(fd.extensions.originalDeadline).toBeInstanceOf(Date);
+    expect(fd.extensions.originalDeadline.getTime()).toBe(ORIG_DEADLINE_SEC * 1000);
+  });
+
+  it("supports camelCase originalDeadline and tuple shape", () => {
+    const stepsCamel = buildTimeline({
+      invoice: { status: "Open", dueDate: DUE_FUTURE_STR },
+      escrow: {
+        funding_deadline: DEADLINE_SEC,
+        fundingDeadlineExtensions: { count: 1, originalDeadline: ORIG_DEADLINE_SEC },
+      },
+      nowMs: NOW_MS,
+    });
+    expect(stepsCamel.find((s) => s.id === "funding_deadline").extensions).toEqual({
+      count: 1,
+      originalDeadline: new Date(ORIG_DEADLINE_SEC * 1000),
+    });
+
+    const stepsTuple = buildTimeline({
+      invoice: { status: "Open", dueDate: DUE_FUTURE_STR },
+      escrow: {
+        funding_deadline: DEADLINE_SEC,
+        funding_deadline_extensions: [3, ORIG_DEADLINE_SEC],
+      },
+      nowMs: NOW_MS,
+    });
+    expect(stepsTuple.find((s) => s.id === "funding_deadline").extensions).toEqual({
+      count: 3,
+      originalDeadline: new Date(ORIG_DEADLINE_SEC * 1000),
+    });
+  });
+
+  it("omits extensions when count is 0", () => {
+    const steps = buildTimeline({
+      invoice: { status: "Open", dueDate: DUE_FUTURE_STR },
+      escrow: {
+        funding_deadline: DEADLINE_SEC,
+        funding_deadline_extensions: { count: 0, original_deadline: ORIG_DEADLINE_SEC },
+      },
+      nowMs: NOW_MS,
+    });
+
+    const fd = steps.find((s) => s.id === "funding_deadline");
+    expect(fd.extensions).toBeUndefined();
+  });
+
+  it("leaves timeline unchanged when extensions read failed (null/undefined)", () => {
+    const base = buildTimeline({
+      invoice: { status: "Open", dueDate: DUE_FUTURE_STR },
+      escrow: { funding_deadline: DEADLINE_SEC },
+      nowMs: NOW_MS,
+    });
+    const withNull = buildTimeline({
+      invoice: { status: "Open", dueDate: DUE_FUTURE_STR },
+      escrow: { funding_deadline: DEADLINE_SEC, funding_deadline_extensions: null },
+      nowMs: NOW_MS,
+    });
+
+    expect(withNull).toEqual(base);
+    expect(withNull.find((s) => s.id === "funding_deadline").extensions).toBeUndefined();
+  });
+});

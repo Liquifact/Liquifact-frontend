@@ -143,6 +143,14 @@ describe("SiteHeader", () => {
     expect(current.map((a) => a.textContent)).toEqual(["Marketplace"]);
   });
 
+  it("links to /activity and marks it current on /activity", () => {
+    mockPathname = "/activity";
+    renderHeader();
+    const activityLink = screen.getByRole("link", { name: "Activity" });
+    expect(activityLink.getAttribute("href")).toBe("/activity");
+    expect(activityLink.getAttribute("aria-current")).toBe("page");
+  });
+
   it("has no axe violations when closed or open", async () => {
     const user = userEvent.setup();
     const { container } = renderHeader();
