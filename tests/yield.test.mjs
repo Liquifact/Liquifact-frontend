@@ -59,6 +59,13 @@ describe("expectedPayout", () => {
       assert.throws(() => expectedPayout({ amount: "10", yieldBps, currency: "USDC" }), RangeError);
     }
   });
+
+  test("returns { gross, fee, net } when performanceFeeBps is provided", () => {
+    const result = expectedPayout({ amount: "1000", yieldBps: 800, performanceFeeBps: 1000, currency: "USDC" });
+    assert.equal(result.gross, money.parse("1080", "USDC"));
+    assert.equal(result.fee, money.parse("8", "USDC"));
+    assert.equal(result.net, money.parse("1072", "USDC"));
+  });
 });
 
 describe("daysToDue", () => {

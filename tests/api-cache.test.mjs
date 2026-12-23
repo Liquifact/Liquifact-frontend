@@ -1,6 +1,6 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { listInvoices, getInvoice, getStats, fundInvoice } from "../lib/api.js";
+import { listInvoices, getInvoice, getStats, fundInvoice, listEscrowEvents } from "../lib/api.js";
 
 // Retry behavior for idempotent GETs is covered in tests/api-retry.test.mjs.
 
@@ -26,6 +26,26 @@ test("fresh responses, uncached demo fallback and 404 preserve existing behavior
   globalThis.fetch = async () => new Response('{"error":"not found"}', { status: 404 });
   assert.deepEqual(await getInvoice("missing"), { data: null, offline: false });
 });
+test("listEscrowEvents sends filters and returns the backend payload", async () => {
+  const urls = [];
+  const body = { data: [{ id: "50-0", ledger: 50 }], nextCursor: "50-0" };
+  globalThis.fetch = async (url) => {
+    urls.push(url);
+    return new Response(JSON.stringify(body));
+  };
+  assert.deepEqual(await listEscrowEvents({ contractId: "CABC", fromLedger: 0, after: "9-1", limit: 50 }), body);
+  const first = new URL(urls[0]);
+  assert.equal(first.pathname, "/api/escrow/events");
+  assert.equal(first.searchParams.get("contractId"), "CABC");
+  assert.equal(first.searchParams.get("fromLedger"), "0");
+  assert.equal(first.searchParams.get("after"), "9-1");
+  assert.equal(first.searchParams.get("limit"), "50");
+  await listEscrowEvents();
+  const second = new URL(urls[1]);
+  assert.equal(second.pathname, "/api/escrow/events");
+  assert.equal(second.search, "");
+});
+
 test("stats and mutation callers retain their response shapes", async () => {
   globalThis.fetch = async (_url, options) => new Response(JSON.stringify(options.method === "POST" ? { data: { amount: 2 } } : { invoices: 1 }));
   assert.deepEqual(await getStats(), { invoices: 1 });
