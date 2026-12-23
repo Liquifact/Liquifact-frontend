@@ -13,12 +13,8 @@ import { MAX_COMPARE, serializeCompareIds } from "@/lib/compare";
 import { defaultFilename, exportInvoicesCsv } from "@/lib/csv";
 import { canonicalQuery } from "@/lib/savedSearches";
 import SavedSearches from "./SavedSearches";
-import {
-  getNetworkName,
-  getPublicKey,
-  hasFreighter,
-  isConnected,
-} from "@/lib/stellar/freighter";
+import { useOptionalWallet } from "@/components/wallet/WalletProvider";
+import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter";
 import { getAccountState } from "@/lib/stellar/horizon";
 import { CONFIGURED_NETWORK } from "@/lib/stellar/networks";
 import { normalizeNetworkName } from "@/lib/stellar/networkGuard";
@@ -41,20 +37,29 @@ const STATUS_TABS = [
 
 /**
  * Detect whether a connected wallet's account is absent from the ledger.
- * Returns true only when: Freighter is present + connected + on the right
+ * Returns true only when: a wallet is available + connected + on the right
  * network + the public key has no Horizon record.
  */
-async function detectUnfundedWallet() {
-  if (!hasFreighter()) return false;
-  const conn = await isConnected();
-  if (!conn) return false;
-  const netName = await getNetworkName();
+async function detectUnfundedWallet(wallet) {
+  let pubkey = null;
+  let netName = null;
+
+  if (wallet) {
+    pubkey = wallet.address || (await wallet.getAddress().catch(() => null));
+    if (!pubkey) return false;
+    netName = wallet.network || (await wallet.getNetwork().catch(() => null));
+  } else {
+    const available = await freighterAdapter.isAvailable().catch(() => false);
+    if (!available) return false;
+    pubkey = await freighterAdapter.getAddress().catch(() => null);
+    if (!pubkey) return false;
+    netName = await freighterAdapter.getNetwork().catch(() => null);
+  }
+
   if (!netName) return false;
   const configuredNet = CONFIGURED_NETWORK;
   const netOk = normalizeNetworkName(netName) === normalizeNetworkName(configuredNet);
   if (!netOk) return false;
-  const pubkey = await getPublicKey();
-  if (!pubkey) return false;
   const { exists } = await getAccountState(pubkey, netName);
   return !exists;
 }
@@ -71,6 +76,7 @@ function useDebounce(value, delay) {
 
 export default function MarketplaceClient() {
   const t = useT();
+  const wallet = useOptionalWallet();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -113,12 +119,16 @@ export default function MarketplaceClient() {
 
   const compareHref = `/marketplace/compare?ids=${encodeURIComponent(serializeCompareIds(selectedIds))}`;
 
-  // Detect unfunded wallet once on mount
+  // Detect unfunded wallet on mount and when wallet state changes
   useEffect(() => {
-    detectUnfundedWallet().then((unfunded) => {
-      if (unfunded) setShowOnboardNotice(true);
+    let alive = true;
+    detectUnfundedWallet(wallet).then((unfunded) => {
+      if (alive) setShowOnboardNotice(unfunded);
     });
-  }, []);
+    return () => {
+      alive = false;
+    };
+  }, [wallet, wallet?.address, wallet?.network]);
 
   // Server-side filters that require a fresh query. Search (`q`) is excluded —
   // it stays client-side over the loaded pages — as are `view` and the
