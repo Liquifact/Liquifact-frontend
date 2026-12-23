@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { checkCurrency, identifyToken, resolveFundingToken } from "@/lib/escrow/token";
-import { NETWORK } from "@/lib/config";
+import { explorerContractUrl } from "@/lib/config";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { rich } from "@/lib/i18n/rich";
 
@@ -11,15 +11,22 @@ const INITIAL = { loading: true, ok: false, reason: "unknown-token", identified:
  * Resolve and verify the escrow funding token for an invoice. Fails closed:
  * `ok` is only true once the on-chain token matches the invoice currency.
  */
-export function useFundingTokenCheck(invoice, { enabled = true, resolve = resolveFundingToken } = {}) {
+export function useFundingTokenCheck(invoice, { enabled = true, resolve = resolveFundingToken, contractId: explicitContractId } = {}) {
   const [state, setState] = useState(INITIAL);
-  const contractId = invoice?.escrowContractId || invoice?.contractId;
+  const hasExplicitContractId = explicitContractId !== undefined;
+  const contractId = hasExplicitContractId
+    ? explicitContractId
+    : (invoice?.escrowContractId || invoice?.contractId);
+  const missingExplicitContract = hasExplicitContractId && !contractId;
   const currency = invoice?.currency;
   useEffect(() => {
     if (!enabled) return undefined;
     let alive = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset state on token change
-    setState(INITIAL);
+    setState(missingExplicitContract
+      ? { loading: false, ok: false, reason: "unknown-token", identified: null, tokenId: null, error: true }
+      : INITIAL);
+    if (missingExplicitContract) return undefined;
     (async () => {
       try {
         const tokenId = await resolve(contractId);
@@ -33,7 +40,7 @@ export function useFundingTokenCheck(invoice, { enabled = true, resolve = resolv
     return () => {
       alive = false;
     };
-  }, [enabled, contractId, currency, resolve]);
+  }, [enabled, contractId, currency, resolve, missingExplicitContract]);
   return enabled ? state : { loading: false, ok: true, reason: "off-chain", identified: null, tokenId: null, error: false };
 }
 
@@ -45,7 +52,7 @@ export function useFundingTokenCheck(invoice, { enabled = true, resolve = resolv
 function TokenLink({ tokenId, children }) {
   if (!tokenId) return children;
   return (
-    <a href={`https://stellar.expert/explorer/${NETWORK}/contract/${tokenId}`} target="_blank" rel="noreferrer">
+    <a href={explorerContractUrl(tokenId)} target="_blank" rel="noreferrer">
       {children}
     </a>
   );

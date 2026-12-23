@@ -144,7 +144,9 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
   const t = useT();
   // Read through a ref so a locale switch never re-runs the on-chain load.
   const tRef = useRef(t);
-  tRef.current = t;
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const tr = (text) => translateKnown(t, KNOWN_MESSAGES, text);
 
   // Derive UI mode from on-chain state

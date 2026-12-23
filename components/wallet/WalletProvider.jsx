@@ -7,10 +7,11 @@ import {
   validateWalletAdapter,
 } from "@/lib/stellar/wallet/adapter.js";
 import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
+import { xbullAdapter } from "@/lib/stellar/wallet/xbull-adapter.js";
 import WalletPicker from "./WalletPicker.jsx";
 
 export const LAST_WALLET_STORAGE_KEY = "liquifact-last-wallet-id";
-export const DEFAULT_ADAPTERS = Object.freeze([freighterAdapter]);
+export const DEFAULT_ADAPTERS = Object.freeze([freighterAdapter, xbullAdapter]);
 
 export const WalletContext = createContext(null);
 

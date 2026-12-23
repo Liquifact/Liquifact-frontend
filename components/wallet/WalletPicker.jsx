@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useT } from "@/lib/i18n/I18nProvider";
+import { isSignatureCancelled } from "@/lib/stellar/wallet/adapter.js";
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -36,6 +38,7 @@ export default function WalletPicker({
   onSelect,
   onClose,
 }) {
+  const t = useT();
   const dialogRef = useRef(null);
   const optionRefs = useRef([]);
   const closeBtnRef = useRef(null);
@@ -158,38 +161,54 @@ export default function WalletPicker({
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
           <h3 id="wallet-picker-title" style={{ margin: 0 }}>
-            Select a Stellar wallet
+            {t("wallet.picker.title")}
           </h3>
           <button
             ref={closeBtnRef}
             type="button"
             className="btn btn-ghost focus-ring"
-            aria-label="Close wallet picker"
+            aria-label={t("wallet.picker.close")}
             onClick={onClose}
             disabled={connecting}
           >
-            Close
+            {t("wallet.picker.closeBtn")}
           </button>
         </div>
 
         <p id="wallet-picker-desc" className="muted" style={{ marginTop: "8px", marginBottom: "16px", fontSize: "0.9rem" }}>
-          Choose a wallet to connect and sign transactions on Stellar.
+          {t("wallet.picker.description")}
         </p>
 
         {error && (
-          <div role="alert" className="notice notice-err" style={{ marginBottom: "14px" }}>
-            {error}
+          <div
+            role="alert"
+            className="notice notice-err"
+            style={{ marginBottom: "14px" }}
+          >
+            {(() => {
+              if (isSignatureCancelled(error)) {
+                return t("wallet.picker.cancelled");
+              }
+              const lower = String(error).toLowerCase();
+              if (lower.includes("not installed") || lower.includes("not found")) {
+                return t("wallet.picker.notInstalled");
+              }
+              if (lower.includes("network mismatch") || lower.includes("wrong network")) {
+                return t("wallet.picker.networkMismatch");
+              }
+              return error;
+            })()}
           </div>
         )}
 
         <div
           role="group"
-          aria-label="Available Stellar wallets"
+          aria-label={t("wallet.picker.availableWallets")}
           style={{ display: "flex", flexDirection: "column", gap: "10px" }}
         >
           {adapters.length === 0 ? (
             <p className="muted" style={{ margin: 0 }}>
-              No Stellar wallet adapters are configured.
+              {t("wallet.picker.noAdapters")}
             </p>
           ) : (
             adapters.map((adapter, index) => {
@@ -199,9 +218,9 @@ export default function WalletPicker({
               const statusLabel = isActive
                 ? "Connected"
                 : isLastUsed
-                  ? "Last used"
+                  ? t("wallet.picker.lastUsed")
                   : detected === false
-                    ? "Not detected"
+                    ? t("wallet.picker.notDetected")
                     : "Available";
 
               return (
@@ -231,7 +250,7 @@ export default function WalletPicker({
                 >
                   <span style={{ fontWeight: 600 }}>{adapter.name}</span>
                   <span className="muted" style={{ fontSize: "0.85rem" }}>
-                    {connecting && isActive ? "Connecting…" : statusLabel}
+                    {connecting && isActive ? t("wallet.picker.connecting") : statusLabel}
                   </span>
                 </button>
               );

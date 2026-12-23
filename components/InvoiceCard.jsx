@@ -8,6 +8,7 @@ import DueStatusBadge from "./invoice/DueStatusBadge";
 import { bpsToPercent, formatAmount, formatDate, fundedPercent } from "@/lib/format";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { scoreInvoice } from "@/lib/risk";
+import { addToBasket, basket } from "@/lib/basket.js";
 
 export default function InvoiceCard({
   invoice,
@@ -20,6 +21,7 @@ export default function InvoiceCard({
   const locale = useLocale();
   const pct = fundedPercent(invoice);
   const risk = scoreInvoice(invoice, undefined, medians);
+  const isOnChainOpen = invoice.onChain && invoice.status === "open";
 
   const cardBody = (
     <>
@@ -56,6 +58,16 @@ export default function InvoiceCard({
     );
   }
 
+  // Add "Add to basket" button for on-chain open invoices only
+  const addBtn = isOnChainOpen && (
+    <button
+      className="btn btn-ghost mt-2"
+      onClick={() => addToBasket(invoice, invoice.amount)}
+      aria-label={t("basket.addToBasket", { invoiceId: invoice.id })}>
+      {t("basket.add")}
+    </button>
+  );
+
   return (
     <article className={`card invoice-card${compareSelected ? " invoice-card-selected" : ""}`}>
       <Link href={`/marketplace/${invoice.id}`} className="invoice-card-link">
@@ -73,6 +85,7 @@ export default function InvoiceCard({
           <span>{compareSelected ? "Selected for compare" : "Compare"}</span>
         </label>
       </div>
+      {addBtn}
     </article>
   );
 }
