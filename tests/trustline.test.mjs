@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { Account, Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
 import { addTrustline } from "../lib/stellar/trustline.js";
 import { NETWORK_PASSPHRASES } from "../lib/stellar/rpc.js";
+import { SignatureCancelled } from "../lib/stellar/wallet/adapter.js";
+import { createAdapterSigner } from "../lib/stellar/wallet/signer.js";
 
 const userKey = Keypair.random();
 const userAddress = userKey.publicKey();
@@ -114,6 +116,104 @@ test("builds a single changeTrust op for the issued asset and returns submitTran
   assert.equal(calls.submittedTx.operations[0].type, "changeTrust");
   assert.equal(calls.submittedTx.signatures.length, 1);
   assert.deepEqual(result, expectedResult);
+});
+
+test("signs a trustline through a wallet adapter signer and checks the signer address", async () => {
+  const { calls, server } = createFixture();
+  const adapterCalls = [];
+  const adapter = {
+    id: "fake",
+    name: "Fake Wallet",
+    isAvailable: async () => true,
+    connect: async () => userAddress,
+    getAddress: async () => userAddress,
+    getNetwork: async () => "testnet",
+    async signTransaction(xdr, options) {
+      adapterCalls.push({ xdr, options });
+      const tx = TransactionBuilder.fromXDR(xdr, options.networkPassphrase);
+      tx.sign(userKey);
+      return { signedTxXdr: tx.toXDR(), signerAddress: userAddress };
+    },
+  };
+
+  await addTrustline({
+    address: userAddress,
+    asset: issuedAsset,
+    network: "testnet",
+    server,
+    signFn: createAdapterSigner(adapter, { address: userAddress }),
+    getNetwork: async () => "testnet",
+  });
+
+  assert.equal(adapterCalls.length, 1);
+  assert.equal(adapterCalls[0].options.address, userAddress);
+  assert.equal(adapterCalls[0].options.networkPassphrase, NETWORK_PASSPHRASES.testnet);
+  assert.ok(calls.submittedTx);
+  assert.equal(calls.submittedTx.signatures.length, 1);
+});
+
+test("rejects a trustline signature from a mismatched adapter account before submitting", async () => {
+  const server = {
+    loadAccount: async (address) => new Account(address, "100"),
+    submitTransaction: async () => assert.fail("submitTransaction should not be called"),
+  };
+  const adapter = {
+    id: "fake",
+    name: "Fake Wallet",
+    isAvailable: async () => true,
+    connect: async () => userAddress,
+    getAddress: async () => userAddress,
+    getNetwork: async () => "testnet",
+    async signTransaction(xdr) {
+      return { signedTxXdr: xdr, signerAddress: Keypair.random().publicKey() };
+    },
+  };
+
+  await assert.rejects(
+    addTrustline({
+      address: userAddress,
+      asset: issuedAsset,
+      network: "testnet",
+      server,
+      signFn: createAdapterSigner(adapter, { address: userAddress }),
+      getNetwork: async () => "testnet",
+    }),
+    /signer mismatch|signerAddress/i,
+  );
+});
+
+test("propagates adapter cancellation as a neutral SignatureCancelled error", async () => {
+  const server = {
+    loadAccount: async (address) => new Account(address, "100"),
+    submitTransaction: async () => assert.fail("submitTransaction should not be called"),
+  };
+  const adapter = {
+    id: "fake",
+    name: "Fake Wallet",
+    isAvailable: async () => true,
+    connect: async () => userAddress,
+    getAddress: async () => userAddress,
+    getNetwork: async () => "testnet",
+    async signTransaction() {
+      throw new SignatureCancelled();
+    },
+  };
+
+  await assert.rejects(
+    addTrustline({
+      address: userAddress,
+      asset: issuedAsset,
+      network: "testnet",
+      server,
+      signFn: createAdapterSigner(adapter, { address: userAddress }),
+      getNetwork: async () => "testnet",
+    }),
+    (error) => {
+      assert.equal(error instanceof SignatureCancelled, true);
+      assert.equal(error.message, "Signature cancelled");
+      return true;
+    },
+  );
 });
 
 test("selects network passphrase per network (testnet vs public)", async () => {

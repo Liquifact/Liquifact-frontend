@@ -6,11 +6,23 @@ function makeStore() {
   const events = [];
   const followed = new Set();
   const snapshot = {};
+  const searchAlerts = new Set();
   return {
     getSnapshot() { return { ...snapshot }; },
     setSnapshot(inv) { if (inv && inv.id) snapshot[inv.id] = inv; },
     addEvent(e) { events.push(e); },
-    replaceSnapshot(invoices) { for (const inv of invoices || []) if (inv) snapshot[inv.id] = inv; },
+    replaceSnapshot(invoices) {
+      for (const id of Object.keys(snapshot)) delete snapshot[id];
+      for (const inv of invoices || []) if (inv) snapshot[inv.id] = inv;
+    },
+    addSearchAlert(event) {
+      const ids = event.invoiceIds.filter((id) => !searchAlerts.has(`${event.searchId}:${id}`));
+      if (!ids.length) return null;
+      for (const id of ids) searchAlerts.add(`${event.searchId}:${id}`);
+      const added = { ...event, invoiceIds: ids };
+      events.push(added);
+      return added;
+    },
     getFollowed() { return new Set(followed); },
     follow(id) { followed.add(id); },
     unfollow(id) { followed.delete(id); },
@@ -50,6 +62,35 @@ test("does not poll when nothing is followed", async (t) => {
   t.mock.timers.tick(60000);
   await flushPromises();
   assert.equal(calls.length, 0);
+  t.mock.timers.reset();
+});
+
+test("polls for saved-search alerts without followed invoices and emits matching new listings once", async (t) => {
+  t.mock.timers.enable({ toFake: ["setTimeout", "clearTimeout"] });
+  const dispatched = [];
+  const store = makeStore();
+  const current = [{ id: "INV_NEW", status: "open", currency: "USDC", amount: 100, dueDate: "2027-01-01" }];
+  const monitor = createInvoiceMonitor({
+    listInvoices: async () => ({ data: current }),
+    store,
+    getSavedSearches: () => [{ id: "open-usdc", name: "Open USDC", query: "status=open&currency=USDC", alerts: true }],
+    document: makeDocument("visible"),
+    intervalMs: 60000,
+    random: () => 0.5,
+  });
+  monitor.setOnEvent((event) => dispatched.push(event));
+  monitor.start();
+  assert.equal(monitor.shouldPoll(), true);
+  t.mock.timers.tick(60000);
+  await flushPromises();
+  assert.equal(dispatched.length, 1);
+  assert.deepEqual(dispatched[0].invoiceIds, ["INV_NEW"]);
+  assert.equal(dispatched[0].href, "/marketplace?status=open&currency=USDC");
+
+  t.mock.timers.tick(60000);
+  await flushPromises();
+  assert.equal(dispatched.length, 1);
+  monitor.stop();
   t.mock.timers.reset();
 });
 

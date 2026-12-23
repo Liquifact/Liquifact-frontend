@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import TokenCheck, { useFundingTokenCheck } from "@/components/escrow/TokenCheck";
 
@@ -39,6 +39,31 @@ describe("useFundingTokenCheck", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.ok).toBe(false);
     expect(result.current.reason).toBe("mismatch");
+  });
+
+  it("uses the explicit contractId option for the escrow read", async () => {
+    const ALT_CONTRACT = "CA3D5KRYMCMUZKMAQTCZZRM5RUMSSS6RIYRHQD2ELHSH4ENCQA6KZ7PW";
+    const resolve = vi.fn(okResolve);
+    const { result } = renderHook(
+      () => useFundingTokenCheck(
+        { currency: "XLM", onChain: true, contractId: "CDQCKR2YU6IVQ4GYPBMXBPZ4FGFQB5H25AI7ZSETHS2CZ5ZRCWQDSO6P" },
+        { resolve, contractId: ALT_CONTRACT }
+      )
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(resolve).toHaveBeenCalledWith(ALT_CONTRACT);
+    expect(result.current.ok).toBe(true);
+  });
+
+  it("fails closed without calling the resolver when the explicit contractId is null", async () => {
+    const resolve = vi.fn(okResolve);
+    const { result } = renderHook(
+      () => useFundingTokenCheck({ currency: "XLM", onChain: true }, { resolve, contractId: null })
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(resolve).not.toHaveBeenCalled();
+    expect(result.current.ok).toBe(false);
+    expect(result.current.error).toBe(true);
   });
 
   it("fails closed on RPC errors", async () => {
