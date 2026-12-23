@@ -38,6 +38,7 @@ import { useOnChainFund } from "@/lib/hooks/useOnChainFund";
 
 const address = "GA7TXEBMEPQCLHIYCWDN7RKAO5IMRD2UV7O7TZXMEW6VZUMEXNR4XBB5";
 const hash = "a".repeat(64);
+const ALT_CONTRACT = "CA3D5KRYMCMUZKMAQTCZZRM5RUMSSS6RIYRHQD2ELHSH4ENCQA6KZ7PW";
 const invoice = { id: "INV_0001", amount: 10, fundedAmount: 2, currency: "USDC" };
 const mockPrepared = { toXDR: () => "mock-xdr", hash: () => Buffer.from(hash, "hex") };
 
@@ -131,6 +132,40 @@ describe("useOnChainFund", () => {
 
     expect(result.current.state.message).toBe("Amount exceeds this invoice's remaining capacity.");
     expect(prepareFund).not.toHaveBeenCalled();
+  });
+
+  it("uses the per-invoice contract id resolved by the detail page", async () => {
+    const customInvoice = { ...invoice, id: "INV_CUSTOM" };
+    const { result } = renderHook(() => useOnChainFund(customInvoice.id, vi.fn(), ALT_CONTRACT), {
+      wrapper: makeWrapper(fakeAdapter),
+    });
+    await act(async () => result.current.connect());
+
+    await act(async () => result.current.fund(customInvoice, "1", vi.fn()));
+
+    expect(prepareFund).toHaveBeenCalledWith(
+      expect.objectContaining({ contractId: ALT_CONTRACT, investor: address })
+    );
+    expect(signAndSubmit).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["not passed", undefined],
+    ["explicitly null", null],
+  ])("never falls back to CONTRACT_ID when no escrow can be resolved (%s)", async (_label, contractArg) => {
+    const unknownInvoice = { ...invoice, id: "INV_UNREGISTERED" };
+    const { result } = renderHook(
+      () => useOnChainFund(unknownInvoice.id, vi.fn(), contractArg),
+      { wrapper: makeWrapper(fakeAdapter) }
+    );
+    await act(async () => result.current.connect());
+
+    await act(async () => result.current.fund(unknownInvoice, "1", vi.fn()));
+
+    expect(prepareFund).not.toHaveBeenCalled();
+    expect(signAndSubmit).not.toHaveBeenCalled();
+    expect(result.current.state.kind).toBe("err");
+    expect(result.current.state.message).toMatch(/contract not registered/i);
   });
 
   it("passes the adapter signTransaction through signAndSubmit and shows refresh warning on refresh failure", async () => {

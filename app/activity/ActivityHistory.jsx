@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTxTracker } from "@/components/TxTrackerProvider";
 import { explorerTxUrl } from "@/lib/stellar";
 import { filterTxs, txsToCsv } from "@/lib/txHistory";
+import { useLocale } from "@/lib/i18n/I18nProvider";
 
 const STATUS_TABS = [
   { value: "", label: "All" },
@@ -20,12 +21,13 @@ const STATUS_LABELS = {
   UNKNOWN: "Unknown",
 };
 
-function displayDate(timestamp) {
+function displayDate(timestamp, locale) {
   const date = new Date(timestamp);
-  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString(locale);
 }
 
 export default function ActivityHistory() {
+  const locale = useLocale();
   const { transactions, track } = useTxTracker();
   const [status, setStatus] = useState("");
   const [invoiceId, setInvoiceId] = useState("");
@@ -144,7 +146,7 @@ export default function ActivityHistory() {
                     </td>
                     <td>{tx.invoiceId || <span className="muted">—</span>}</td>
                     <td><span className={`activity-status activity-status-${tx.status.toLowerCase()}`}>{STATUS_LABELS[tx.status] || tx.status}</span></td>
-                    <td><time dateTime={new Date(tx.createdAt).toISOString()}>{displayDate(tx.createdAt)}</time></td>
+                    <td><time dateTime={new Date(tx.createdAt).toISOString()}>{displayDate(tx.createdAt, locale)}</time></td>
                     <td className="activity-actions">
                       <a href={explorerTxUrl(tx.hash)} target="_blank" rel="noopener noreferrer">Explorer</a>
                       {tx.status === "PENDING" && (
