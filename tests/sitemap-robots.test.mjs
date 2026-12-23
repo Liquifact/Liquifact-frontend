@@ -82,10 +82,28 @@ test("robots builds host, sitemap URL, and rules from NEXT_PUBLIC_SITE_URL", asy
   const robots = await importFresh("../app/robots.js", "custom-site-url");
   const output = robots();
 
-  assert.deepEqual(output.rules, { userAgent: "*", allow: "/" });
+  assert.deepEqual(output.rules, { userAgent: "*", allow: "/", disallow: ["/portfolio", "/watchlist", "/activity", "/settings"] });
   assert.equal(output.host, new URL("https://staging.liquifact.io:8443").host);
   assert.equal(output.sitemap, "https://staging.liquifact.io:8443/sitemap.xml");
   assert.ok(new URL(output.sitemap).pathname.endsWith("/sitemap.xml"));
+});
+
+test("sitemap does not include private pages", async () => {
+  process.env.NEXT_PUBLIC_SITE_URL = "https://liquifact.test";
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ data: [] }),
+  });
+
+  const sitemap = await importFresh("../app/sitemap.js", "static-routes");
+  const entries = await sitemap();
+  const pathnames = entries.map((entry) => new URL(entry.url).pathname);
+
+  assert.notIncludes(pathnames, "/portfolio");
+  assert.notIncludes(pathnames, "/watchlist");
+  assert.notIncludes(pathnames, "/activity");
+  assert.notIncludes(pathnames, "/settings");
 });
 
 test("robots falls back to default site URL when NEXT_PUBLIC_SITE_URL is unset", async () => {
@@ -95,7 +113,7 @@ test("robots falls back to default site URL when NEXT_PUBLIC_SITE_URL is unset",
   const output = robots();
   const sitemapUrl = new URL(output.sitemap);
 
-  assert.deepEqual(output.rules, { userAgent: "*", allow: "/" });
+  assert.deepEqual(output.rules, { userAgent: "*", allow: "/", disallow: ["/portfolio", "/watchlist", "/activity", "/settings"] });
   assert.equal(output.host, sitemapUrl.host);
   assert.ok(sitemapUrl.pathname.endsWith("/sitemap.xml"));
 });
