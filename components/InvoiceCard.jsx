@@ -8,6 +8,7 @@ import DueStatusBadge from "./invoice/DueStatusBadge";
 import { bpsToPercent, formatAmount, formatDate, fundedPercent } from "@/lib/format";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { scoreInvoice } from "@/lib/risk";
+import { addToBasket, basket } from "@/lib/basket.js";
 
 export default function InvoiceCard({
   invoice,
@@ -20,6 +21,7 @@ export default function InvoiceCard({
   const locale = useLocale();
   const pct = fundedPercent(invoice);
   const risk = scoreInvoice(invoice, undefined, medians);
+  const isOnChainOpen = invoice.onChain && invoice.status === "open";
 
   const cardBody = (
     <>
@@ -40,7 +42,12 @@ export default function InvoiceCard({
         <div><span className="k">{t("invoice.yield")}</span>{bpsToPercent(invoice.yieldBps, locale)}</div>
         <div>
           <span className="k">{t("invoice.due")}</span>{formatDate(invoice.dueDate, locale)}
-          <div style={{ marginTop: 4 }}><DueStatusBadge invoice={invoice} /></div>
+          <div style={{ marginTop: 4 }}>
+            <DueStatusBadge
+              invoice={invoice}
+              expired={Boolean(invoice.onChain && (invoice.fundingExpired || invoice.expired))}
+            />
+          </div>
         </div>
         <div><span className="k">{t("invoice.funded")}</span>{pct}%</div>
       </div>
@@ -55,6 +62,16 @@ export default function InvoiceCard({
       </Link>
     );
   }
+
+  // Add "Add to basket" button for on-chain open invoices only
+  const addBtn = isOnChainOpen && (
+    <button
+      className="btn btn-ghost mt-2"
+      onClick={() => addToBasket(invoice, invoice.amount)}
+      aria-label={t("basket.addToBasket", { invoiceId: invoice.id })}>
+      {t("basket.add")}
+    </button>
+  );
 
   return (
     <article className={`card invoice-card${compareSelected ? " invoice-card-selected" : ""}`}>
@@ -73,6 +90,7 @@ export default function InvoiceCard({
           <span>{compareSelected ? "Selected for compare" : "Compare"}</span>
         </label>
       </div>
+      {addBtn}
     </article>
   );
 }

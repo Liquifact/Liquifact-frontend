@@ -26,24 +26,42 @@ describe('web app manifest', () => {
     assert.ok(m.categories.includes('business'), 'business category missing');
   });
 
-  it('has exactly two shortcuts', () => {
+  it('has exactly four shortcuts in the expected order', () => {
     assert.ok(Array.isArray(m.shortcuts), 'shortcuts must be an array');
-    assert.strictEqual(m.shortcuts.length, 2, 'expected exactly two shortcuts');
+    assert.strictEqual(m.shortcuts.length, 4, 'expected exactly four shortcuts');
+    assert.deepEqual(
+      m.shortcuts.map((s) => s.url),
+      ['/marketplace', '/portfolio', '/watchlist', '/submit'],
+      'shortcut URLs must be in the expected order'
+    );
   });
 
-  it('shortcut URLs are within scope', () => {
+  it('shortcut URLs are within scope and unique', () => {
     const scope = m.scope ?? '/';
+    const urls = m.shortcuts.map((s) => s.url);
     for (const shortcut of m.shortcuts) {
       assert.ok(
         shortcut.url.startsWith(scope),
         `shortcut url "${shortcut.url}" is not within scope "${scope}"`
       );
     }
+    assert.strictEqual(new Set(urls).size, urls.length, 'shortcut URLs must be unique');
   });
 
-  it('shortcuts reference /marketplace and /submit', () => {
+  it('shortcut short_names are 12 characters or fewer', () => {
+    for (const shortcut of m.shortcuts) {
+      assert.ok(
+        shortcut.short_name.length <= 12,
+        `short_name "${shortcut.short_name}" exceeds 12 characters`
+      );
+    }
+  });
+
+  it('shortcuts reference /marketplace, /portfolio, /watchlist and /submit', () => {
     const urls = m.shortcuts.map((s) => s.url);
     assert.ok(urls.includes('/marketplace'), '/marketplace shortcut missing');
+    assert.ok(urls.includes('/portfolio'), '/portfolio shortcut missing');
+    assert.ok(urls.includes('/watchlist'), '/watchlist shortcut missing');
     assert.ok(urls.includes('/submit'), '/submit shortcut missing');
   });
 

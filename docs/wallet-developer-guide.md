@@ -192,6 +192,32 @@ resolve({ outcome: 'no_wallet',     message: 'Human-readable reason' });
 
 See [`WALLET_INTEGRATION_CONTRACT.md § Required Implementation`](../WALLET_INTEGRATION_CONTRACT.md#required-implementation) for the full checklist (detection, connection, network verification, error handling).
 
+### Adapter Contract
+
+Every wallet adapter is built with `createWalletAdapter` from [`lib/stellar/wallet/adapter.js`](../lib/stellar/wallet/adapter.js) and must implement the methods listed in `WALLET_ADAPTER_METHODS` (detection, connect, network detection, signing). `validateWalletAdapter` is used in tests to assert the shape. User-initiated cancellations must be surfaced as `SignatureCancelled` (checked with `isSignatureCancelled`) so the provider can distinguish a rejection from a hard failure.
+
+### Built-in Adapters
+
+| Adapter | Module | SDK |
+|---|---|---|
+| Freighter | `lib/stellar/wallet/freighter-adapter.js` | `@stellar/freighter-api` |
+| xBull | `lib/stellar/wallet/xbull-adapter.js` | `@creit.tech/xbull-wallet-connect` |
+
+#### xBull Adapter
+
+`lib/stellar/wallet/xbull-adapter.js` exports `xbullAdapter`, a `createWalletAdapter` instance wrapping xBull's official SDK, `@creit.tech/xbull-wallet-connect`. The dependency is pinned to an exact version in `package.json` and resolved from `registry.npmjs.org` in `package-lock.json` (no git or tarball URLs).
+
+- **Browser-only lazy loading:** the SDK is imported dynamically (`await import('@creit.tech/xbull-wallet-connect')`) inside the adapter methods, never at module scope, so it does not grow the initial bundle and is only touched in the browser.
+- **SSR-safe availability:** `isAvailable()` returns `false` when `window` is undefined or the xBull extension is not installed, without throwing during server rendering. The picker therefore shows xBull as unavailable instead of crashing.
+- **Network mapping:** xBull's network values are mapped to the names `normalizeNetworkName` (`lib/stellar/networkGuard.js`) understands (`"public"` / `"testnet"`), so the provider's network guard works identically for both adapters.
+- **Cancellation:** xBull's "user rejected" errors are translated into `SignatureCancelled`, so a dismissed prompt is reported as a cancellation rather than a generic error.
+
+#### Registry and Picker
+
+`DEFAULT_ADAPTERS` in `components/wallet/WalletProvider.jsx` lists the adapters in display order — Freighter first, then xBull. `components/wallet/WalletPicker.jsx` renders one entry per adapter and shows availability per adapter via `isAvailable()`.
+
+The selected wallet id is persisted under the `liquifact-last-wallet-id` localStorage key. On mount the provider looks up the remembered id in `DEFAULT_ADAPTERS` (falling back to the first adapter if the id is unknown or the adapter is unavailable), and selecting a different wallet in the picker updates the stored id. Adding a new adapter therefore only requires appending it to `DEFAULT_ADAPTERS`; the picker and persistence follow automatically.
+
 ### Deprecated Shim
 
 `components/WalletContext.jsx` is a backwards-compat re-export. Do **not** add new code there. All imports should target `@/components/WalletProvider` directly.
@@ -207,6 +233,8 @@ See [`WALLET_INTEGRATION_CONTRACT.md § Required Implementation`](../WALLET_INTE
 | `WalletStatus.test.jsx` / `.test.tsx` | UI: button labels, ARIA, error banner lifecycle |
 | `WalletStatus.lazy.test.tsx` | Lazy loading, placeholder, CLS guard |
 | `WalletContext.test.jsx` | Shim re-exports nothing new |
+| `tests-ui/WalletProvider.test.jsx` | Adapter registry, selecting xBull in the picker, `liquifact-last-wallet-id` persistence |
+| `xbull-adapter.test.js` | xBull adapter: connect, network detection, signing, cancellation (SDK mocked), SSR-safe availability |
 
 Run the wallet test suite in isolation:
 
