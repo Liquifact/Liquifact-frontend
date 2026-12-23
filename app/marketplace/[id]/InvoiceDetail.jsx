@@ -93,6 +93,18 @@ function contributionErrorText(t, error, remaining, currency, locale) {
 }
 
 // Constraint codes with a dictionary entry (invoice.constraint.<CODE>).
+const CONSTRAINT_KEYS = new Set([
+  "PAUSED",
+  "LEGAL_HOLD",
+  "DEADLINE_PASSED",
+  "NOT_OPEN",
+  "FROZEN",
+  "NOT_ALLOWLISTED",
+  "ALLOWLIST_EXPIRED",
+  "BELOW_FLOOR",
+  "ABOVE_INVESTOR_CAP",
+  "ABOVE_CAPACITY",
+]);
 const CONSTRAINT_KEYS = new Set(["PAUSED", "LEGAL_HOLD", "EXPIRED", "DEADLINE_PASSED", "NOT_OPEN", "BELOW_FLOOR", "ABOVE_INVESTOR_CAP", "ABOVE_CAPACITY"]);
 
 // Display-only translation of the fixed English phases/messages emitted by
@@ -133,6 +145,15 @@ const ExitPanel = dynamic(() => import("@/components/invest/ExitPanel"), { ssr: 
 const PositionCard = dynamic(() => import("@/components/invest/PositionCard"), { ssr: false });
 
 // Codes that disable the Fund button outright (amount edits cannot fix them).
+const BLOCKING_CODES = new Set([
+  CODES.PAUSED,
+  CODES.LEGAL_HOLD,
+  CODES.DEADLINE_PASSED,
+  CODES.NOT_OPEN,
+  CODES.FROZEN,
+  CODES.NOT_ALLOWLISTED,
+  CODES.ALLOWLIST_EXPIRED,
+]);
 const BLOCKING_CODES = new Set([CODES.PAUSED, CODES.LEGAL_HOLD, CODES.EXPIRED, CODES.DEADLINE_PASSED, CODES.NOT_OPEN]);
 
 // Merge a background revalidation result. An offline fallback never replaces
@@ -230,6 +251,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   }, [id]);
 
 
+  // Read the escrow's funding constraints (re-reads investor-scoped rules when wallet connects).
   // Read the escrow's fee parameters once per page view (on-chain only).
   useEffect(() => {
     if (!inv?.onChain) return undefined;
@@ -251,6 +273,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     let alive = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Fetch escrow constraints on mount
     setRules({ loading: true, data: null, error: null });
+    loadConstraintsFn(investorAddress ? { investor: investorAddress } : {})
     // Use the injected loader when provided (tests); otherwise lazy-load the
     // SDK-dependent constraints module so it never ships for off-chain pages.
     const constraintsCall = loadConstraintsFn
@@ -263,6 +286,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     return () => {
       alive = false;
     };
+  }, [inv?.onChain, investorAddress, loadConstraintsFn]);
   }, [inv?.onChain, contractId, loadConstraintsFn]);
 
   // Load governance data (version, pending admin/upgrade/fee schedule, etc.)

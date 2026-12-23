@@ -22,6 +22,20 @@ function formatDeadline(t, unixSeconds, nowMs = Date.now()) {
   return t("rules.relative", { date: utc, relative: rel });
 }
 
+function eligibilityInfo(t, c, nowMs = Date.now()) {
+  if (c.frozen === true) return { value: t("rules.eligibility.frozen"), tone: "bad" };
+  if (c.allowlistActive === true) {
+    if (c.allowlisted === false) return { value: t("rules.eligibility.notAllowlisted"), tone: "bad" };
+    if (c.allowlistExpiresAt !== null && c.allowlistExpiresAt !== undefined && nowMs >= c.allowlistExpiresAt * 1000) {
+      return { value: t("rules.eligibility.expired"), tone: "bad" };
+    }
+    if (c.allowlisted === true) return { value: t("rules.eligibility.allowlisted"), tone: "ok" };
+    return { value: t("rules.eligibility.allowlistRequired"), tone: undefined };
+  }
+  if (c.allowlistActive === false) return { value: t("rules.eligibility.open"), tone: "ok" };
+  return { value: t("rules.unknown"), tone: undefined };
+}
+
 function RuleRow({ label, value, tone = undefined }) {
   return (
     <li className={`rules-row${tone ? ` rules-${tone}` : ""}`}>
@@ -68,6 +82,7 @@ export default function EscrowRules({ constraints, currency = "XLM" }) {
             relative: formatRelative(c.legalHoldClearableAt * 1000, nowMs, locale),
           })
       : null;
+  const eligibility = eligibilityInfo(t, c);
 
   const flags = [];
   if (c.paused === true) flags.push({ key: "paused", icon: "⏸", text: t("rules.flag.paused"), tone: "bad" });
@@ -85,6 +100,7 @@ export default function EscrowRules({ constraints, currency = "XLM" }) {
         <RuleRow label={t("rules.maxPerInvestor")} value={c.maxPerInvestorCap === null || c.maxPerInvestorCap === undefined ? t("rules.noCap") : fmt(c.maxPerInvestorCap)} />
         <RuleRow label={t("rules.remainingCapacity")} value={fmt(c.remainingCapacity)} />
         <RuleRow label={t("rules.fundingDeadline")} value={formatDeadline(t, c.fundingDeadline)} />
+        <RuleRow label={t("rules.eligibility")} value={eligibility.value} tone={eligibility.tone} />
       </ul>
       <ul className="rules-flags" aria-label={t("rules.statusLabel")}>
         {flags.map((f) => (
