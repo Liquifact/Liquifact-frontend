@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  Account,
+  Keypair,
+  SorobanDataBuilder,
+  TransactionBuilder,
+  rpc as SorobanRpc,
+  xdr,
+} from "@stellar/stellar-sdk";
 import { calculateNetWithdrawal, deriveSmeActions } from "../lib/smeActions.js";
+import { submitSmeAction } from "../lib/stellar/soroban.js";
+import { SignatureCancelled } from "../lib/stellar/wallet/adapter.js";
+import { createAdapterSigner } from "../lib/stellar/wallet/signer.js";
 
 const SME = "GSME";
 const other = "GOTHER";
@@ -80,4 +91,129 @@ test("net withdrawal uses floor rounding across protocol fee rates", () => {
   assert.equal(calculateNetWithdrawal(10_001n, 0), 10_001n);
   assert.equal(calculateNetWithdrawal(10_001n, 100), 9_900n);
   assert.equal(calculateNetWithdrawal(10_001n, 10_000), 0n);
+});
+
+const smeKey = Keypair.random();
+const smeAddress = smeKey.publicKey();
+const SIMULATED_RESOURCE_FEE = "50000";
+
+function makeSimResponse() {
+  return {
+    id: "sim-1",
+    latestLedger: 1000,
+    minResourceFee: SIMULATED_RESOURCE_FEE,
+    transactionData: new SorobanDataBuilder().setResourceFee(SIMULATED_RESOURCE_FEE).build().toXDR("base64"),
+    results: [{ auth: [], xdr: xdr.ScVal.scvVoid().toXDR("base64") }],
+    events: [],
+  };
+}
+
+function makeSmeServer({ sendTransaction, getTransaction } = {}) {
+  const calls = { sentTx: null, polls: 0 };
+  const server = {
+    getAccount: async (address) => {
+      assert.equal(address, smeAddress);
+      return new Account(address, "10");
+    },
+    simulateTransaction: async () => makeSimResponse(),
+    sendTransaction: async (tx) => {
+      calls.sentTx = tx;
+      if (sendTransaction) return sendTransaction(tx);
+      return { status: "PENDING", hash: tx.hash().toString("hex") };
+    },
+    getTransaction: async (hash) => {
+      calls.polls++;
+      if (getTransaction) return getTransaction(hash);
+      return { status: SorobanRpc.Api.GetTransactionStatus.SUCCESS };
+    },
+  };
+  return { calls, server };
+}
+
+function makeFakeAdapter(signTransaction, address = smeAddress) {
+  return {
+    id: "fake-wallet",
+    name: "Fake Wallet",
+    isAvailable: async () => true,
+    connect: async () => address,
+    getAddress: async () => address,
+    getNetwork: async () => "testnet",
+    signTransaction,
+  };
+}
+
+test("submitSmeAction signs through the supplied adapter and normalizes object results", async () => {
+  const { calls, server } = makeSmeServer();
+  const adapterCalls = [];
+  const adapter = makeFakeAdapter(async (xdrValue, options) => {
+    adapterCalls.push({ xdrValue, options });
+    const tx = TransactionBuilder.fromXDR(xdrValue, options.networkPassphrase);
+    tx.sign(smeKey);
+    return { signedTxXdr: tx.toXDR(), signerAddress: smeAddress };
+  });
+
+  const result = await submitSmeAction({
+    contractId: "CDQCKR2YU6IVQ4GYPBMXBPZ4FGFQB5H25AI7ZSETHS2CZ5ZRCWQDSO6P",
+    source: smeAddress,
+    method: "withdraw",
+    networkName: "testnet",
+    server,
+    sign: createAdapterSigner(adapter, { address: smeAddress }),
+    getNetwork: async () => "testnet",
+  });
+
+  assert.match(result.hash, /^[0-9a-f]{64}$/);
+  assert.equal(adapterCalls.length, 1);
+  assert.equal(adapterCalls[0].options.address, smeAddress);
+  assert.ok(calls.sentTx);
+  assert.equal(calls.polls, 1);
+});
+
+test("submitSmeAction rejects a mismatched adapter signerAddress before submitting", async () => {
+  const { calls, server } = makeSmeServer();
+  const adapter = makeFakeAdapter(async (xdrValue) => ({
+    signedTxXdr: xdrValue,
+    signerAddress: Keypair.random().publicKey(),
+  }));
+
+  await assert.rejects(
+    submitSmeAction({
+      contractId: "CDQCKR2YU6IVQ4GYPBMXBPZ4FGFQB5H25AI7ZSETHS2CZ5ZRCWQDSO6P",
+      source: smeAddress,
+      method: "withdraw",
+      networkName: "testnet",
+      server,
+      sign: createAdapterSigner(adapter, { address: smeAddress }),
+      getNetwork: async () => "testnet",
+    }),
+    /signer mismatch|signerAddress/i,
+  );
+  assert.equal(calls.sentTx, null);
+  assert.equal(calls.polls, 0);
+});
+
+test("submitSmeAction normalizes adapter cancellations to neutral SignatureCancelled", async () => {
+  const { calls, server } = makeSmeServer();
+  const adapter = makeFakeAdapter(async () => {
+    throw new SignatureCancelled();
+  });
+
+  await assert.rejects(
+    submitSmeAction({
+      contractId: "CDQCKR2YU6IVQ4GYPBMXBPZ4FGFQB5H25AI7ZSETHS2CZ5ZRCWQDSO6P",
+      source: smeAddress,
+      method: "withdraw",
+      networkName: "testnet",
+      server,
+      sign: createAdapterSigner(adapter, { address: smeAddress }),
+      getNetwork: async () => "testnet",
+    }),
+    (error) => {
+      assert.equal(error instanceof SignatureCancelled, true);
+      assert.equal(error.message, "Signature cancelled");
+      return true;
+    },
+  );
+  assert.equal(calls.sentTx, null);
+  assert.equal(calls.polls, 0);
 });

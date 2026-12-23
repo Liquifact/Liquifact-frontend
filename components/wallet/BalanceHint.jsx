@@ -8,6 +8,9 @@ import { addTrustline } from "@/lib/stellar/trustline";
 import { NETWORK } from "@/lib/config";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { rich } from "@/lib/i18n/rich";
+import { isSignatureCancelled } from "@/lib/stellar/wallet/adapter";
+import { createAdapterSigner, selectWalletAdapter } from "@/lib/stellar/wallet/signer";
+import { useOptionalWallet } from "@/components/wallet/WalletProvider.jsx";
 
 /**
  * Spendable-balance hint + trustline status for the fund form.
@@ -23,6 +26,9 @@ import { rich } from "@/lib/i18n/rich";
 export default function BalanceHint({ currency, address, amount, onUseMax, onValidation, loadBalancesFn = loadBalances, addTrustlineFn = addTrustline }) {
   const [state, setState] = useState({ status: "idle", data: null, error: null });
   const [trustlineBusy, setTrustlineBusy] = useState(false);
+  const [trustlineCancelled, setTrustlineCancelled] = useState(false);
+  const walletContext = useOptionalWallet();
+  const activeAdapter = selectWalletAdapter(walletContext);
   const t = useT();
   // Read through a ref so a locale switch never re-triggers the balance load.
   const tRef = useRef(t);
@@ -64,11 +70,20 @@ export default function BalanceHint({ currency, address, amount, onUseMax, onVal
 
   async function onAddTrustline() {
     setTrustlineBusy(true);
+    setTrustlineCancelled(false);
     try {
-      await addTrustlineFn({ address, asset });
+      const options = { address, asset };
+      if (activeAdapter) {
+        options.signFn = createAdapterSigner(activeAdapter, { address });
+        options.getNetwork = () => activeAdapter.getNetwork();
+      }
+      await addTrustlineFn(options);
       await load();
-    } catch {
-      /* user rejected or submission failed; balances stay as-is */
+    } catch (error) {
+      if (isSignatureCancelled(error) || error?.userCancelled) {
+        setTrustlineCancelled(true);
+      }
+      /* other failures: balances stay as-is */
     } finally {
       setTrustlineBusy(false);
     }
@@ -126,6 +141,11 @@ export default function BalanceHint({ currency, address, amount, onUseMax, onVal
       {overBalance && (
         <span className="hint balance-err" role="alert">
           {t("balance.exceeds", { amount: spendableAmount, currency })}
+        </span>
+      )}
+      {trustlineCancelled && (
+        <span className="hint" role="status">
+          {t("invoice.chain.cancelled")}
         </span>
       )}
     </div>
