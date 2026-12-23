@@ -14,7 +14,7 @@ function truncateValue(value, maxLen = 16) {
  * Copy a value to the clipboard. Inside a <ToastProvider> the result is
  * announced with a toast (#1399); standalone it falls back to an inline label.
  */
-export default function CopyButton({ value, label = "Copy", ariaLabel }) {
+export default function CopyButton({ value, label = "Copy", ariaLabel = undefined }) {
   const toast = useOptionalToast();
   const [copied, setCopied] = useState(false);
   const mountedRef = useRef(true);

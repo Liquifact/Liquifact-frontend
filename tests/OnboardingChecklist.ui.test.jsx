@@ -26,8 +26,11 @@ const {
     hasFreighter: vi.fn(() => false),
     isConnected: vi.fn(async () => false),
     getPublicKey: vi.fn(async () => null),
+    getWalletAddress: vi.fn(async () => null),
     getNetworkName: vi.fn(async () => null),
     requestAccess: vi.fn(async () => null),
+    connectFreighter: vi.fn(async () => null),
+    signWithFreighter: vi.fn(async () => ({ signedTxXdr: "" })),
   };
   const horizonMock = {
     getAccountState: vi.fn(async () => ({
@@ -64,6 +67,12 @@ vi.mock("@/lib/stellar/friendbot", () => friendbotMock);
 const { default: OnboardingChecklist } = await import(
   "../app/get-started/OnboardingChecklist.jsx"
 );
+const { WalletProvider } = await import(
+  "../components/wallet/WalletProvider.jsx"
+);
+const { createWalletAdapter } = await import(
+  "../lib/stellar/wallet/adapter.js"
+);
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -71,8 +80,12 @@ function resetToNewVisitor() {
   freighterMock.hasFreighter.mockReturnValue(false);
   freighterMock.isConnected.mockResolvedValue(false);
   freighterMock.getPublicKey.mockResolvedValue(null);
+  freighterMock.getWalletAddress.mockResolvedValue(null);
   freighterMock.getNetworkName.mockResolvedValue(null);
   freighterMock.requestAccess.mockResolvedValue(null);
+  freighterMock.connectFreighter.mockImplementation((...args) =>
+    freighterMock.requestAccess(...args),
+  );
   horizonMock.getAccountState.mockResolvedValue({
     exists: false,
     xlmBalance: 0,
@@ -341,5 +354,87 @@ describe("accessibility", () => {
     await userEvent.click(btn);
     const notice = await screen.findByRole("status");
     expect(notice).toHaveAttribute("aria-live", "polite");
+  });
+});
+
+// ── WalletProvider with fake non-Freighter adapter ────────────────────────────
+
+describe("with WalletProvider and fake non-Freighter adapter", () => {
+  const TEST_PUBKEY = "GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37";
+
+  it("reports wrong network for a non-Freighter wallet without querying Freighter", async () => {
+    const fakeAdapter = createWalletAdapter({
+      id: "albedo",
+      name: "Albedo",
+      isAvailable: async () => true,
+      connect: async () => TEST_PUBKEY,
+      getAddress: async () => TEST_PUBKEY,
+      getNetwork: async () => "mainnet",
+      signTransaction: async () => ({ signedTxXdr: "" }),
+    });
+
+    render(
+      <WalletProvider adapters={[fakeAdapter]} renderPicker={false}>
+        <OnboardingChecklist />
+      </WalletProvider>,
+    );
+
+    // Install + Connect are done (2 of 5), Network is todo, Fund/Trustline blocked
+    await waitFor(() =>
+      expect(screen.getByText(/2 of 5 complete/i)).toBeInTheDocument(),
+    );
+    expect(horizonMock.getAccountState).not.toHaveBeenCalled();
+    expect(freighterMock.getPublicKey).not.toHaveBeenCalled();
+    expect(freighterMock.getNetworkName).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /fund with friendbot/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("re-evaluates when connecting via the fake adapter and when network changes", async () => {
+    let connected = false;
+    let currentNetwork = "mainnet";
+
+    const fakeAdapter = createWalletAdapter({
+      id: "xbull",
+      name: "xBull",
+      isAvailable: async () => true,
+      connect: async () => {
+        connected = true;
+        return TEST_PUBKEY;
+      },
+      getAddress: async () => (connected ? TEST_PUBKEY : null),
+      getNetwork: async () => currentNetwork,
+      signTransaction: async () => ({ signedTxXdr: "" }),
+    });
+
+    horizonMock.getAccountState.mockResolvedValue({
+      exists: true,
+      xlmBalance: 10000,
+      trustlines: ["USDC"],
+    });
+
+    render(
+      <WalletProvider adapters={[fakeAdapter]} renderPicker={false}>
+        <OnboardingChecklist />
+      </WalletProvider>,
+    );
+
+    // Initially available but not connected -> 1 of 5 complete (install done)
+    const connectBtn = await screen.findByRole("button", { name: /connect/i });
+    expect(screen.getByText(/1 of 5 complete/i)).toBeInTheDocument();
+
+    // Connect on wrong network ("mainnet") -> 2 of 5 complete
+    await userEvent.click(connectBtn);
+    await waitFor(() =>
+      expect(screen.getByText(/2 of 5 complete/i)).toBeInTheDocument(),
+    );
+
+    // Switch network to "testnet" and trigger focus re-evaluation -> 5 of 5 complete
+    currentNetwork = "testnet";
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() =>
+      expect(screen.getByText(/5 of 5 complete/i)).toBeInTheDocument(),
+    );
   });
 });

@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { STORAGE_KEYS, clearLocalData, describeLocalData } from "../lib/localData.js";
+import { VIEW_STORAGE_KEY } from "../lib/marketplaceQuery.js";
+import { OUTBOX_KEY } from "../lib/outbox.js";
+import { STORAGE_KEY as SAVED_SEARCHES_KEY } from "../lib/savedSearches.js";
 import { createNotificationStore } from "../lib/notifications/store.js";
 import { createInvoiceMonitor } from "../lib/notifications/monitor.js";
 
@@ -123,4 +126,37 @@ test("in-flight invoice polling cannot recreate data or restart timers after set
   assert.equal(storage.getItem("liquifact.notifications.v1"), null);
   monitor.stop();
   t.mock.timers.reset();
+});
+
+test("STORAGE_KEYS includes saved searches and marketplace view mode, and excludes outbox", () => {
+  assert.equal(STORAGE_KEYS.includes(SAVED_SEARCHES_KEY), true);
+  assert.equal(STORAGE_KEYS.includes(VIEW_STORAGE_KEY), true);
+  assert.equal(STORAGE_KEYS.includes(OUTBOX_KEY), false);
+});
+
+test("pending outbox items are reported separately and preserved by default clear", () => {
+  const outboxPayload = JSON.stringify([
+    { idempotencyKey: "k-1", payload: { sme: "Secret SME" }, createdAt: "2026-01-01T00:00:00.000Z" },
+    { idempotencyKey: "k-2", payload: { sme: "Another SME" }, createdAt: "2026-01-01T00:01:00.000Z" },
+  ]);
+  const storage = memoryStorage({
+    [SAVED_SEARCHES_KEY]: JSON.stringify({ version: 1, items: [] }),
+    [VIEW_STORAGE_KEY]: "table",
+    [OUTBOX_KEY]: outboxPayload,
+  });
+
+  const summary = describeLocalData(storage);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.pendingOutboxCount, 2);
+  assert.equal(JSON.stringify(summary).includes("Secret SME"), false);
+
+  const result = clearLocalData(storage);
+  assert.equal(result.success, true);
+  assert.equal(storage.getItem(SAVED_SEARCHES_KEY), null);
+  assert.equal(storage.getItem(VIEW_STORAGE_KEY), null);
+  assert.equal(storage.getItem(OUTBOX_KEY), outboxPayload);
+
+  const afterClear = describeLocalData(storage);
+  assert.equal(afterClear.count, 0);
+  assert.equal(afterClear.pendingOutboxCount, 2);
 });
