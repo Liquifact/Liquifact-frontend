@@ -11,6 +11,8 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { buildRefundArgs, buildSignSubmit } from "../lib/stellar/rpc.js";
+import { SignatureCancelled } from "../lib/stellar/wallet/adapter.js";
+import { createAdapterSigner } from "../lib/stellar/wallet/signer.js";
 
 const key = Keypair.random();
 const signerAddress = key.publicKey();
@@ -183,6 +185,98 @@ test("buildSignSubmit preserves userCancelled error contract when user rejects s
     (err) => {
       assert.equal(err.userCancelled, true);
       assert.match(err.message, /Transaction cancelled by user/);
+      return true;
+    },
+  );
+  assert.equal(calls.sentTx, null);
+  assert.equal(calls.polls, 0);
+});
+
+test("buildSignSubmit signs through the supplied adapter signer object result", async () => {
+  const { calls, server, onStatus } = makeFixture();
+  const adapterCalls = [];
+  const adapter = {
+    id: "fake",
+    name: "Fake Wallet",
+    isAvailable: async () => true,
+    connect: async () => signerAddress,
+    getAddress: async () => signerAddress,
+    getNetwork: async () => "testnet",
+    async signTransaction(txXdr, options) {
+      adapterCalls.push({ txXdr, options });
+      const tx = TransactionBuilder.fromXDR(txXdr, options.networkPassphrase);
+      calls.signedTx = tx;
+      tx.sign(key);
+      return { signedTxXdr: tx.toXDR(), signerAddress };
+    },
+  };
+
+  await buildSignSubmit("refund", buildRefundArgs(signerAddress), signerAddress, onStatus, {
+    network: "testnet",
+    getNetwork: async () => "testnet",
+    server,
+    sign: createAdapterSigner(adapter, { address: signerAddress }),
+    pollIntervalMs: 5,
+    pollTimeoutMs: 500,
+  });
+
+  assert.equal(adapterCalls.length, 1);
+  assert.equal(adapterCalls[0].options.address, signerAddress);
+  assert.equal(adapterCalls[0].options.networkPassphrase, Networks.TESTNET);
+  assert.ok(calls.sentTx);
+});
+
+test("buildSignSubmit rejects a mismatched adapter signerAddress before submitting", async () => {
+  const { calls, server, onStatus } = makeFixture();
+  const adapter = {
+    id: "fake",
+    name: "Fake Wallet",
+    isAvailable: async () => true,
+    connect: async () => signerAddress,
+    getAddress: async () => signerAddress,
+    getNetwork: async () => "testnet",
+    async signTransaction(txXdr) {
+      return { signedTxXdr: txXdr, signerAddress: Keypair.random().publicKey() };
+    },
+  };
+
+  await assert.rejects(
+    buildSignSubmit("refund", buildRefundArgs(signerAddress), signerAddress, onStatus, {
+      network: "testnet",
+      getNetwork: async () => "testnet",
+      server,
+      sign: createAdapterSigner(adapter, { address: signerAddress }),
+    }),
+    /signer mismatch|signerAddress/i,
+  );
+  assert.equal(calls.sentTx, null);
+  assert.equal(calls.polls, 0);
+});
+
+test("buildSignSubmit normalizes an adapter cancellation into the userCancelled contract", async () => {
+  const { calls, server, onStatus } = makeFixture();
+  const adapter = {
+    id: "fake",
+    name: "Fake Wallet",
+    isAvailable: async () => true,
+    connect: async () => signerAddress,
+    getAddress: async () => signerAddress,
+    getNetwork: async () => "testnet",
+    async signTransaction() {
+      throw new SignatureCancelled();
+    },
+  };
+
+  await assert.rejects(
+    buildSignSubmit("refund", buildRefundArgs(signerAddress), signerAddress, onStatus, {
+      network: "testnet",
+      getNetwork: async () => "testnet",
+      server,
+      sign: createAdapterSigner(adapter, { address: signerAddress }),
+    }),
+    (err) => {
+      assert.equal(err.userCancelled, true);
+      assert.equal(err instanceof SignatureCancelled, false);
       return true;
     },
   );

@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import en from "../lib/i18n/dictionaries/en.js";
 import es from "../lib/i18n/dictionaries/es.js";
+import pt from "../lib/i18n/dictionaries/pt.js";
+import { SUPPORTED_LOCALES } from "../lib/i18n/index.js";
+import { checkDictionaries } from "../scripts/check-i18n.mjs";
 import { comparePlaceholders, extractPlaceholders } from "../scripts/i18n-placeholders.mjs";
 
 test("extractPlaceholders returns sorted unique placeholder names", () => {
@@ -111,8 +114,36 @@ test("comparePlaceholders accepts a single target dictionary directly", () => {
   assert.match(result.mismatches[0].message, /\{percent\}/);
 });
 
-test("current en and es dictionaries pass placeholder parity", () => {
-  const result = comparePlaceholders(en, { es });
+test("checkDictionaries checks every supported locale, including pt", () => {
+  const result = checkDictionaries();
+  assert.equal(result.ok, true, `Unexpected errors:\n${result.errors.join("\n")}`);
+  assert.deepEqual(result.locales, SUPPORTED_LOCALES);
+  assert.ok(result.locales.includes("pt"));
+  assert.equal(result.referenceName, "en");
+  assert.ok(result.keyCount > 0);
+});
+
+test("checkDictionaries detects key and placeholder drift for arbitrary locale sets", () => {
+  const result = checkDictionaries(
+    {
+      en: { "nav.home": "Home", "nav.docs": "Docs", "invoice.debtor": "Debtor: {name}" },
+      xx: { "nav.home": "Início", "invoice.debtor": "Devedor: {nome}", "extra.key": "Extra" },
+    },
+    "en",
+  );
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.locales, ["en", "xx"]);
+  assert.ok(result.errors.some((error) => /"xx" is missing keys: nav\.docs/.test(error)));
+  assert.ok(result.errors.some((error) => /"xx" has keys not in "en": extra\.key/.test(error)));
+  assert.ok(
+    result.errors.some(
+      (error) => /invoice\.debtor/.test(error) && /\{name\}/.test(error) && /\{nome\}/.test(error),
+    ),
+  );
+});
+
+test("current en, es and pt dictionaries pass placeholder parity", () => {
+  const result = comparePlaceholders(en, { es, pt });
   assert.equal(result.ok, true, `Unexpected mismatches:\n${result.errors.join("\n")}`);
   assert.deepEqual(result.mismatches, []);
 });

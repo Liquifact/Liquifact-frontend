@@ -4,7 +4,7 @@
   "routes": {
     "app/page": 153600,
     "app/marketplace/page": 204800,
-    "app/marketplace/[id]/page": 204800,
+    "app/marketplace/[id]/page": 102400,
     "app/submit/page": 204800,
     "app/get-started/page": 153600,
     "app/docs/page": 153600
