@@ -47,6 +47,25 @@ test("adds an event and marks it unread", () => {
   assert.equal(events[0].read, false);
 });
 
+test("saved-search alerts deduplicate each search and invoice across reloads", () => {
+  const storage = fakeStorage();
+  const store = createNotificationStore({ storage });
+  const alert = {
+    type: "search_match",
+    searchId: "s1",
+    searchName: "Open invoices",
+    invoiceIds: ["A", "B"],
+    href: "/marketplace?status=open",
+    at: "t1",
+  };
+  assert.deepEqual(store.addSearchAlert(alert).invoiceIds, ["A", "B"]);
+  assert.equal(store.addSearchAlert(alert), null);
+
+  const restored = createNotificationStore({ storage });
+  assert.deepEqual(restored.addSearchAlert({ ...alert, invoiceIds: ["B", "C"], at: "t2" }).invoiceIds, ["C"]);
+  assert.equal(restored.getEvents().length, 2);
+});
+
 test("markAllRead sets unreadCount to zero", () => {
   const store = createNotificationStore({ storage: fakeStorage() });
   store.addEvent({ id: "A", type: "funded", from: "open", to: "funded", at: "t1" });

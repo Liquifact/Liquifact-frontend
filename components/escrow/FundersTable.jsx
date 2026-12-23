@@ -5,8 +5,8 @@ import CopyButton from "@/components/CopyButton";
 import { shortAddress } from "@/lib/format";
 import { formatStroops } from "@/lib/stellar/amount";
 import { loadFunders, summariseFunders, DEFAULT_PAGE_SIZE } from "@/lib/escrow/funders";
-import { NETWORK, EXPLORER_URL } from "@/lib/config";
 import en from "@/lib/i18n/dictionaries/en";
+import { NETWORK, explorerAccountUrl } from "@/lib/config";
 
 const t = (key, vars = {}) => {
   const value = en[key];
@@ -15,7 +15,7 @@ const t = (key, vars = {}) => {
 };
 
 function accountExplorerUrl(address) {
-  return `${EXPLORER_URL.replace(/\/contract\/.*$/, "")}/account/${address}`;
+  return explorerAccountUrl(address);
 }
 
 /**

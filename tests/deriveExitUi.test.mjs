@@ -49,6 +49,46 @@ test("open + zero contribution → mode none (hidden, no reason)", () => {
   assert.equal(ui.reason, null);
 });
 
+test("open + expired + contribution > 0 → mode unfund with clear reason", () => {
+  const ui = deriveExitUi({
+    status: 0,
+    contribution: 10_000_000n,
+    refunded: false,
+    legalHold: false,
+    paused: false,
+    expired: true,
+  });
+  assert.equal(ui.mode, "unfund");
+  assert.equal(ui.maxStroops, 10_000_000n);
+  assert.ok(ui.reason && ui.reason.toLowerCase().includes("expired"));
+});
+
+test("open + expired + zero contribution → mode none", () => {
+  const ui = deriveExitUi({
+    status: 0,
+    contribution: 0n,
+    refunded: false,
+    legalHold: false,
+    paused: false,
+    expired: true,
+  });
+  assert.equal(ui.mode, "none");
+  assert.equal(ui.reason, null);
+});
+
+test("open + expired + legal hold → mode none with legal hold reason", () => {
+  const ui = deriveExitUi({
+    status: 0,
+    contribution: 10_000_000n,
+    refunded: false,
+    legalHold: true,
+    paused: false,
+    expired: true,
+  });
+  assert.equal(ui.mode, "none");
+  assert.ok(ui.reason && ui.reason.toLowerCase().includes("legal hold"));
+});
+
 test("settled (status 2) → mode none", () => {
   const ui = deriveExitUi({ status: 2, contribution: 10_000_000n, refunded: false, legalHold: false, paused: false });
   assert.equal(ui.mode, "none");
