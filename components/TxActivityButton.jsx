@@ -8,11 +8,11 @@ import { formatDate } from "@/lib/format.js";
 import { useLocale } from "@/lib/i18n/I18nProvider";
 import CopyButton from "./CopyButton.jsx";
 
-const STATUS_LABELS = {
-  PENDING: "Pending",
-  SUCCESS: "Confirmed",
-  FAILED: "Failed",
-  UNKNOWN: "Unknown",
+const STATUS_KEYS = {
+  PENDING: "tx.status.pending",
+  SUCCESS: "tx.status.success",
+  FAILED: "tx.status.failed",
+  UNKNOWN: "tx.status.unknown",
 };
 
 const STATUS_CLASSES = {
@@ -44,6 +44,8 @@ function formatRelativeTime(timestamp, locale) {
  * Transaction Activity Button - shows badge and opens drawer with transaction list.
  */
 export default function TxActivityButton() {
+  const t = useT();
+  const locale = useLocale();
   const { transactions, pendingCount, track } = useTxTracker();
   const [open, setOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
@@ -127,14 +129,14 @@ export default function TxActivityButton() {
       (t) => t.status === "SUCCESS" && !t._announced
     );
     if (confirmed.length > 0) {
-      const msg = confirmed.map((t) => `${t.label} confirmed`).join(", ");
+      const msg = confirmed.map((tx) => t("tx.announceConfirmed", { label: tx.label })).join(", ");
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Announce new confirmed transactions to screen readers
       setAnnouncement(msg);
       // Mark as announced
       const store = transactions[0]?.constructor?.name === "Object" ? null : null;
       // Note: we can't easily mutate the store here, but the announcement fires once
     }
-  }, [transactions]);
+  }, [transactions, t]);
 
   const toggleDrawer = () => setOpen((o) => !o);
   const closeDrawer = () => setOpen(false);
@@ -159,7 +161,7 @@ export default function TxActivityButton() {
         ref={buttonRef}
         type="button"
         className="tx-activity-btn"
-        aria-label={`Transactions${pendingCount > 0 ? `, ${pendingCount} pending` : ""}`}
+        aria-label={pendingCount > 0 ? t("tx.buttonAriaPending", { count: pendingCount }) : t("tx.buttonAria")}
         aria-expanded={open}
         aria-controls="tx-activity-drawer"
         aria-haspopup="dialog"
@@ -187,31 +189,31 @@ export default function TxActivityButton() {
         <div className="tx-drawer-panel" role="document">
           <header className="tx-drawer-header">
             <h2 id="tx-drawer-title" className="tx-drawer-title">
-              Transaction Activity
+              {t("tx.title")}
             </h2>
             <button
               type="button"
               className="tx-drawer-close"
-              aria-label="Close transaction activity"
+              aria-label={t("tx.close")}
               onClick={closeDrawer}
             >
               ✕
             </button>
           </header>
 
-          <div className="tx-drawer-content" ref={listRef} role="list" aria-label="Transactions">
+          <div className="tx-drawer-content" ref={listRef} role="list" aria-label={t("tx.listLabel")}>
             {(pendingTxs.length === 0 && completedTxs.length === 0) ? (
               <div className="tx-empty" role="listitem">
-                <p>No transactions yet</p>
+                <p>{t("tx.emptyTitle")}</p>
                 <p className="tx-empty-hint">
-                  Transactions you submit will appear here with live status updates.
+                  {t("tx.emptyHint")}
                 </p>
               </div>
             ) : (
               <>
                 {pendingTxs.length > 0 && (
                   <div className="tx-section">
-                    <h3 className="tx-section-title">Pending ({pendingTxs.length})</h3>
+                    <h3 className="tx-section-title">{t("tx.pendingSection", { count: pendingTxs.length })}</h3>
                     <ul className="tx-list">
                       {pendingTxs.map((tx, idx) => (
                         <TxListItem
@@ -228,7 +230,7 @@ export default function TxActivityButton() {
                 )}
                 {completedTxs.length > 0 && (
                   <div className="tx-section">
-                    <h3 className="tx-section-title">Completed ({completedTxs.length})</h3>
+                    <h3 className="tx-section-title">{t("tx.completedSection", { count: completedTxs.length })}</h3>
                     <ul className="tx-list">
                       {completedTxs.slice(0, 20).map((tx, idx) => (
                         <TxListItem
@@ -248,7 +250,7 @@ export default function TxActivityButton() {
           </div>
           {/* Kept outside role="list" so it stays an announced link, not a list item. */}
           <Link href="/activity" className="tx-full-history" onClick={closeDrawer}>
-            View full transaction history
+            {t("tx.viewHistory")}
           </Link>
         </div>
       </div>
@@ -461,7 +463,7 @@ export default function TxActivityButton() {
 function TxListItem({ tx, index, focused, onFocus, onBlur }) {
   const locale = useLocale();
   const statusClass = STATUS_CLASSES[tx.status] || "tx-status-unknown";
-  const statusLabel = STATUS_LABELS[tx.status] || "Unknown";
+  const statusLabel = t(STATUS_KEYS[tx.status] || "tx.status.unknown");
   const explorerUrl = explorerTxUrl(tx.hash);
   const shortHash = shortAddress(tx.hash, 10);
 
@@ -488,11 +490,11 @@ function TxListItem({ tx, index, focused, onFocus, onBlur }) {
             href={explorerUrl}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={`View ${tx.label} on stellar.expert`}
+            aria-label={t("tx.viewOnExplorer", { label: tx.label })}
           >
-            View ↗
+            {t("tx.view")}
           </a>
-          <CopyButton value={tx.hash} label="Copy hash" />
+          <CopyButton value={tx.hash} label={t("tx.copyHash")} />
         </div>
       </div>
     </li>

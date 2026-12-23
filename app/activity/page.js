@@ -1,4 +1,6 @@
 import { pageMeta } from "@/lib/seo";
+import { getDictionary, t } from "@/lib/i18n";
+import { getLocale } from "@/lib/i18n/server";
 import ActivityHistory from "./ActivityHistory";
 
 export const metadata = {

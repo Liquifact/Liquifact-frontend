@@ -31,3 +31,25 @@ test("txsToCsv emits stable columns and sanitizes formula-leading labels", () =>
   assert.ok(csv.includes('"\'=HYPERLINK(""https://example.invalid"",""Open"")"'));
   assert.ok(csv.includes("2026-01-02T00:00:00.000Z"));
 });
+
+test("txsToCsv accepts translated headers while keeping stable column order", () => {
+  const csv = txsToCsv(entries, {
+    headers: {
+      hash: "Hash de la transacción",
+      label: "Descripción",
+      invoiceId: "ID de factura",
+      status: "Estado",
+      createdAt: "Creada el (UTC)",
+    },
+  });
+
+  const [header, firstRow] = csv.split("\r\n");
+  assert.equal(header, "Hash de la transacción,Descripción,ID de factura,Estado,Creada el (UTC)");
+  assert.equal(header.split(",").length, TX_COLUMNS.length);
+  assert.ok(firstRow.startsWith(`${"a".repeat(64)},Fund invoice INV-101,INV-101,SUCCESS,2026-01-02T00:00:00.000Z`));
+});
+
+test("txsToCsv falls back to default labels for missing translated headers", () => {
+  const csv = txsToCsv(entries, { headers: { hash: "Hash" } });
+  assert.equal(csv.split("\r\n")[0], ["Hash", ...TX_COLUMNS.slice(1).map((column) => column.label)].join(","));
+});
