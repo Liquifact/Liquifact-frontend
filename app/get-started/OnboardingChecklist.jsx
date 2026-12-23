@@ -4,13 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "@/lib/i18n/I18nProvider";
 import { countProgress, evaluate } from "@/lib/onboarding";
 import { fundWithFriendbot } from "@/lib/stellar/friendbot";
-import {
-  getNetworkName,
-  getPublicKey,
-  hasFreighter,
-  isConnected,
-  requestAccess,
-} from "@/lib/stellar/freighter";
+import { useOptionalWallet } from "@/components/wallet/WalletProvider";
+import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter";
 import { getAccountState } from "@/lib/stellar/horizon";
 import { CONFIGURED_NETWORK } from "@/lib/stellar/networks";
 
@@ -116,6 +111,7 @@ function ChecklistStep({ step, onAction, busy }) {
 // ── Main checklist ────────────────────────────────────────────────────────────
 export default function OnboardingChecklist() {
   const t = useT();
+  const wallet = useOptionalWallet();
   const [walletState, setWalletState] = useState({
     hasExtension: false,
     connected: false,
@@ -138,10 +134,33 @@ export default function OnboardingChecklist() {
     const ac = new AbortController();
     abortRef.current = ac;
 
-    const ext = hasFreighter();
-    const conn = ext ? await isConnected() : false;
-    const networkName = conn ? await getNetworkName() : null;
-    const pubkey = conn ? await getPublicKey() : null;
+    let ext = false;
+    let pubkey = null;
+    let networkName = null;
+
+    if (wallet) {
+      pubkey = wallet.address || (await wallet.getAddress().catch(() => null));
+      const availValues = Object.values(wallet.availability || {});
+      if (pubkey) {
+        ext = true;
+      } else if (availValues.length > 0) {
+        ext = availValues.some(Boolean);
+      } else if (Array.isArray(wallet.adapters) && wallet.adapters.length > 0) {
+        const checks = await Promise.all(
+          wallet.adapters.map((a) => Promise.resolve(a.isAvailable()).catch(() => false)),
+        );
+        ext = checks.some(Boolean);
+      }
+      networkName = pubkey
+        ? (await wallet.getNetwork().catch(() => null)) ?? wallet.network
+        : null;
+    } else {
+      ext = Boolean(await freighterAdapter.isAvailable().catch(() => false));
+      pubkey = ext ? await freighterAdapter.getAddress().catch(() => null) : null;
+      networkName = pubkey ? await freighterAdapter.getNetwork().catch(() => null) : null;
+    }
+
+    const conn = Boolean(pubkey);
     const configuredNet = CONFIGURED_NETWORK;
     const netOk =
       networkName !== null &&
@@ -176,7 +195,7 @@ export default function OnboardingChecklist() {
       });
       setEvaluated(true);
     }
-  }, []);
+  }, [wallet]);
 
   // Initial detection + re-detect on window focus
   useEffect(() => {
@@ -196,7 +215,12 @@ export default function OnboardingChecklist() {
 
     if (step.id === "connect") {
       setBusy("connect");
-      const key = await requestAccess();
+      let key = null;
+      try {
+        key = wallet ? await wallet.connect() : await freighterAdapter.connect();
+      } catch {
+        key = null;
+      }
       setBusy(null);
       if (key) {
         await detectState();

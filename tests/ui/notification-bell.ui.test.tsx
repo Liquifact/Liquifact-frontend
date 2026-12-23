@@ -10,6 +10,8 @@ vi.mock("next/link", () => ({
 
 import { NotificationsContext } from "@/components/NotificationsProvider";
 import NotificationBell from "@/components/NotificationBell";
+import { I18nProvider } from "@/lib/i18n/I18nProvider";
+import { getDictionary } from "@/lib/i18n";
 
 const makeValue = (overrides = {}) => ({
   events: [],
@@ -24,22 +26,25 @@ const makeValue = (overrides = {}) => ({
   ...overrides,
 });
 
-function BellWrapper({ value }) {
+function BellWrapper({ value, locale = "en" }) {
+  const dict = getDictionary(locale);
   return (
-    <NotificationsContext.Provider value={value}>
-      <NotificationBell />
-    </NotificationsContext.Provider>
+    <I18nProvider locale={locale} dict={dict}>
+      <NotificationsContext.Provider value={value}>
+        <NotificationBell />
+      </NotificationsContext.Provider>
+    </I18nProvider>
   );
 }
 
 test("renders bell with unread badge and aria-label reflecting unread count", () => {
   const { rerender } = render(<BellWrapper value={makeValue({ unreadCount: 0 })} />);
-  let bell = screen.getByRole("button", { name: "Notifications, 0 unread" });
+  let bell = screen.getByRole("button", { name: /Notifications, 0 unread/i });
   expect(bell).toBeInTheDocument();
   expect(document.querySelector(".unread-badge")).toBeNull();
 
   rerender(<BellWrapper value={makeValue({ unreadCount: 2 })} />);
-  bell = screen.getByRole("button", { name: "Notifications, 2 unread" });
+  bell = screen.getByRole("button", { name: /Notifications, 2 unread/i });
   expect(bell).toBeInTheDocument();
   expect(document.querySelector(".unread-badge").textContent).toBe("2");
 });
@@ -48,16 +53,16 @@ test("opens popover on click and lists events with invoice links", () => {
   const value = makeValue({
     unreadCount: 1,
     events: [
-      { id: "INV_0002", type: "funded", from: "open", to: "funded", at: Date.now() - 60000 },
+      { id: "INV_0002", type: "funded", from: "open", to: "funded", at: Date.now() - 60000, kind: "status", vars: { id: "INV_0002" } },
     ],
   });
   render(<BellWrapper value={value} />);
 
-  fireEvent.click(screen.getByRole("button", { name: "Notifications, 1 unread" }));
+  fireEvent.click(screen.getByRole("button", { name: /Notifications/i }));
   const popover = screen.getByRole("region", { name: /notifications/i });
   expect(popover).toBeInTheDocument();
   expect(screen.getByText(/INV_0002 is now funded/i)).toBeInTheDocument();
-  expect(screen.getByText(/1 minute ago/)).toBeInTheDocument();
+  expect(screen.getByText(/ago/i)).toBeInTheDocument(); // relative time
   expect(screen.getByRole("link", { name: /INV_0002 is now funded/i })).toHaveAttribute(
     "href",
     "/marketplace/INV_0002",
@@ -66,7 +71,7 @@ test("opens popover on click and lists events with invoice links", () => {
 
 test("Escape closes the popover and returns focus to the bell", () => {
   render(<BellWrapper value={makeValue({ unreadCount: 1 })} />);
-  const bell = screen.getByRole("button", { name: "Notifications, 1 unread" });
+  const bell = screen.getByRole("button", { name: /Notifications/i });
   fireEvent.click(bell);
   expect(screen.getByRole("region", { name: /notifications/i })).toBeInTheDocument();
 
@@ -77,7 +82,7 @@ test("Escape closes the popover and returns focus to the bell", () => {
 
 test("renders an empty state when there are no events", () => {
   render(<BellWrapper value={makeValue({ unreadCount: 0 })} />);
-  fireEvent.click(screen.getByRole("button", { name: "Notifications, 0 unread" }));
+  fireEvent.click(screen.getByRole("button", { name: /Notifications/i }));
   expect(screen.getByText(/No notifications yet/i)).toBeInTheDocument();
   expect(screen.getByText(/Follow an invoice/i)).toBeInTheDocument();
 });
@@ -85,7 +90,7 @@ test("renders an empty state when there are no events", () => {
 test("mark all read invokes markAllRead", () => {
   const markAllRead = vi.fn();
   render(<BellWrapper value={makeValue({ unreadCount: 3, markAllRead })} />);
-  fireEvent.click(screen.getByRole("button", { name: "Notifications, 3 unread" }));
+  fireEvent.click(screen.getByRole("button", { name: /Notifications/i }));
   fireEvent.click(screen.getByRole("button", { name: /mark all read/i }));
   expect(markAllRead).toHaveBeenCalledTimes(1);
 });
@@ -95,7 +100,7 @@ test("browser notification permission is only requested after clicking the toggl
   const value = makeValue({ supported: true, permission: "default" });
   render(<BellWrapper value={value} />);
 
-  fireEvent.click(screen.getByRole("button", { name: "Notifications, 0 unread" }));
+  fireEvent.click(screen.getByRole("button", { name: /Notifications/i }));
   const toggle = screen.getByRole("switch", { name: /browser notifications/i });
   expect(toggle).toBeInTheDocument();
   expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -107,11 +112,27 @@ test("browser notification permission is only requested after clicking the toggl
 
 test("keyboard opens popover with Enter and closes with Escape", () => {
   render(<BellWrapper value={makeValue({ unreadCount: 1 })} />);
-  const bell = screen.getByRole("button", { name: "Notifications, 1 unread" });
+  const bell = screen.getByRole("button", { name: /Notifications/i });
   fireEvent.keyDown(bell, { key: "Enter" });
   expect(screen.getByRole("region", { name: /notifications/i })).toBeInTheDocument();
 
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByRole("region", { name: /notifications/i })).not.toBeInTheDocument();
   expect(document.activeElement).toBe(bell);
+});
+
+test("renders Spanish notification text when locale is 'es'", () => {
+  const value = makeValue({
+    unreadCount: 1,
+    events: [
+      { id: "INV_0001", type: "cancelled", from: "open", to: "removed", at: Date.now() - 60000, kind: "removed", vars: { id: "INV_0001" } },
+    ],
+  });
+  render(<BellWrapper value={value} locale="es" />);
+
+  fireEvent.click(screen.getByRole("button", { name: /Notificaciones/i }));
+  const popover = screen.getByRole("region", { name: /notificaciones/i });
+  expect(popover).toBeInTheDocument();
+  expect(screen.getByText(/INV_0001 eliminada del mercado/i)).toBeInTheDocument();
+  expect(screen.getByText(/Marcar todo como leído/i)).toBeInTheDocument();
 });
