@@ -187,6 +187,7 @@ export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
           const isLast = idx === steps.length - 1;
           const isCurrent = idx === currentStepIndex;
           const isOverdueStep = step.id === "due" && step.state === "missed";
+          const isExpiredStep = step.id === "expired";
 
           // Format the date for this step
           const dateStr = step.at
@@ -246,6 +247,18 @@ export default function LifecycleTimeline({ invoice, escrow = null, _nowMs }) {
                     data-testid="overdue-badge"
                   >
                     OVERDUE
+                  </span>
+                )}
+
+                {/* Expired badge */}
+                {isExpiredStep && (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="badge badge-withdrawn timeline-overdue"
+                    data-testid="expired-badge"
+                  >
+                    EXPIRED
                   </span>
                 )}
 

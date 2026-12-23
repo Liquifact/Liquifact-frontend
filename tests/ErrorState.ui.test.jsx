@@ -1,8 +1,26 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/lib/i18n/I18nProvider";
+import { getDictionary, LOCALE_COOKIE } from "@/lib/i18n";
 import ErrorState from "@/components/ErrorState";
 import InvoiceDetailError from "@/app/marketplace/[id]/error";
+
+function renderEn(ui) {
+  return render(
+    <I18nProvider locale="en" dict={getDictionary("en")}>
+      {ui}
+    </I18nProvider>,
+  );
+}
+
+function renderEs(ui) {
+  return render(
+    <I18nProvider locale="es" dict={getDictionary("es")}>
+      {ui}
+    </I18nProvider>,
+  );
+}
 
 describe("components/ErrorState", () => {
   afterEach(() => {
@@ -11,7 +29,7 @@ describe("components/ErrorState", () => {
   });
 
   it("renders heading and friendly message with default props", () => {
-    render(<ErrorState />);
+    renderEn(<ErrorState />);
     expect(
       screen.getByRole("heading", { name: "Something went wrong" })
     ).toBeInTheDocument();
@@ -21,11 +39,23 @@ describe("components/ErrorState", () => {
     expect(screen.getByRole("link", { name: "Go home" })).toBeInTheDocument();
   });
 
+  it("renders translated defaults under es locale", () => {
+    renderEs(<ErrorState reset={vi.fn()} />);
+    expect(
+      screen.getByRole("heading", { name: "Algo salió mal" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Ocurrió un error inesperado al cargar esta página.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir al inicio" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Intentar de nuevo" })).toBeInTheDocument();
+  });
+
   it("invokes reset() callback when Try again button is clicked", async () => {
     const user = userEvent.setup();
     const reset = vi.fn();
 
-    render(<ErrorState reset={reset} />);
+    renderEn(<ErrorState reset={reset} />);
     const tryAgainBtn = screen.getByRole("button", { name: "Try again" });
     expect(tryAgainBtn).toBeInTheDocument();
 
@@ -34,7 +64,7 @@ describe("components/ErrorState", () => {
   });
 
   it("moves focus to the heading on mount", () => {
-    render(<ErrorState title="Focus Heading Test" />);
+    renderEn(<ErrorState title="Focus Heading Test" />);
     const heading = screen.getByRole("heading", { name: "Focus Heading Test" });
     expect(document.activeElement).toBe(heading);
   });
@@ -43,9 +73,17 @@ describe("components/ErrorState", () => {
     const error = new Error("Something broke");
     error.digest = "NEXT_DIGEST_12345";
 
-    render(<ErrorState error={error} />);
+    renderEn(<ErrorState error={error} />);
     expect(screen.getByText("Technical details")).toBeInTheDocument();
     expect(screen.getByText("NEXT_DIGEST_12345")).toBeInTheDocument();
+  });
+
+  it("shows translated technical details label under es locale", () => {
+    const error = new Error("Something broke");
+    error.digest = "DIGEST_ES_001";
+
+    renderEs(<ErrorState error={error} />);
+    expect(screen.getByText("Detalles técnicos")).toBeInTheDocument();
   });
 
   it("keeps stack traces hidden when NODE_ENV is production", () => {
@@ -58,7 +96,7 @@ describe("components/ErrorState", () => {
         "Error: Production error\n    at SecretFunction (/app/secret.js:10:15)";
       error.digest = "DIGEST_PROD_1";
 
-      render(<ErrorState error={error} />);
+      renderEn(<ErrorState error={error} />);
       expect(screen.queryByText(/SecretFunction/)).not.toBeInTheDocument();
       expect(screen.getByText("DIGEST_PROD_1")).toBeInTheDocument();
     } finally {
@@ -75,7 +113,7 @@ describe("components/ErrorState", () => {
       error.stack =
         "Error: Development error\n    at DebugFunction (/app/debug.js:42:1)";
 
-      render(<ErrorState error={error} />);
+      renderEn(<ErrorState error={error} />);
       expect(screen.getByText(/DebugFunction/)).toBeInTheDocument();
     } finally {
       process.env.NODE_ENV = originalEnv;
@@ -86,7 +124,7 @@ describe("components/ErrorState", () => {
     const user = userEvent.setup();
     const reset = vi.fn();
 
-    render(<ErrorState reset={reset} />);
+    renderEn(<ErrorState reset={reset} />);
     const tryAgainBtn = screen.getByRole("button", { name: "Try again" });
     const goHomeLink = screen.getByRole("link", { name: "Go home" });
 
@@ -116,7 +154,7 @@ describe("Route-level Error Boundaries isolation", () => {
     error.digest = "SEGMENT_ERR_001";
     const reset = vi.fn();
 
-    render(<InvoiceDetailError error={error} reset={reset} />);
+    renderEn(<InvoiceDetailError error={error} reset={reset} />);
 
     expect(
       screen.getByRole("heading", { name: "Could not load invoice" })
@@ -128,6 +166,22 @@ describe("Route-level Error Boundaries isolation", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("SEGMENT_ERR_001")).toBeInTheDocument();
   });
+
+  it("renders the invoice detail boundary in Spanish", () => {
+    const error = new Error("boom");
+    const reset = vi.fn();
+
+    renderEs(<InvoiceDetailError error={error} reset={reset} />);
+
+    expect(
+      screen.getByRole("heading", { name: "No se pudo cargar la factura" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Encontramos un problema al recuperar los detalles y el estado del contrato de esta factura."
+      )
+    ).toBeInTheDocument();
+  });
 });
 
 describe("Crash path defensive guards", () => {
@@ -136,4 +190,3 @@ describe("Crash path defensive guards", () => {
     expect(() => render(<LiveStats />)).not.toThrow();
   });
 });
-

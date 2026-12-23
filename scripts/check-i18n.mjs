@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { collectUsedKeys, missingUsedKeys, sourceFiles } from "./i18n-used-keys.mjs";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, getDictionary } from "../lib/i18n/index.js";
 import { comparePlaceholders } from "./i18n-placeholders.mjs";
@@ -36,6 +38,12 @@ export function checkDictionaries(dictionaries = supportedDictionaries(), refere
   if (!placeholderCheck.ok) errors.push(...placeholderCheck.errors);
 
   return { ok: errors.length === 0, errors, locales: Object.keys(dictionaries), referenceName, keyCount: reference.length };
+}
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+for (const item of missingUsedKeys(collectUsedKeys(sourceFiles(root)), en)) {
+  failed = true;
+  console.error(`[check-i18n] ${item.file}:${item.line}: missing English ${item.prefix ? "key prefix" : "key"} "${item.key}"`);
 }
 
 const isEntryPoint = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

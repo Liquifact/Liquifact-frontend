@@ -1,5 +1,7 @@
 import { test as base, expect } from "@playwright/test";
-import { MOCK_API_URL } from "./constants.mjs";
+import { MOCK_API_URL, ONCHAIN_INVOICE_ID, TEST_CONTRACT_ID } from "./constants.mjs";
+import { mockStellarRpc } from "./rpc-mock.mjs";
+import { installWalletStub } from "./wallet-stub.mjs";
 
 // Deliberately different from lib/demo.js so a test can tell mocked data from
 // the offline fallback.
@@ -9,6 +11,20 @@ export const INVOICES = [
   { id: "INV_E2E_3", sme: "E2E Charlie Logistics", debtor: "Foxtrot Foods", amount: 9000, currency: "XLM", fundedAmount: 9000, yieldBps: 900, dueDate: "2027-01-20", status: "settled", onChain: false },
   { id: "INV_E2E_4", sme: "E2E Delta Tools", debtor: "Golf Supply", amount: 12000, currency: "USDC", fundedAmount: 0, yieldBps: 650, dueDate: "2027-04-01", status: "open", onChain: false },
 ];
+
+export const ONCHAIN_INVOICE = {
+  id: ONCHAIN_INVOICE_ID,
+  sme: "E2E On-Chain Solar",
+  debtor: "Helios Grid Corp",
+  amount: 20000,
+  currency: "USDC",
+  fundedAmount: 5000,
+  yieldBps: 850,
+  dueDate: "2027-06-01",
+  status: "open",
+  onChain: true,
+  contractId: TEST_CONTRACT_ID,
+};
 
 export const CREATED_ID = "INV_E2E_NEW";
 
@@ -77,6 +93,19 @@ export const test = base.extend({
     },
     { auto: true },
   ],
+
+  // Opt-in Soroban RPC + Horizon route mock for on-chain specs.
+  rpc: async ({ page }, use) => {
+    const rpc = await mockStellarRpc(page);
+    await use(rpc);
+    expect(rpc.escapedRequests, "requests escaping to real Stellar hosts").toEqual([]);
+  },
+
+  // Opt-in Freighter wallet stub injected before page scripts run.
+  wallet: async ({ page }, use) => {
+    const wallet = await installWalletStub(page);
+    await use(wallet);
+  },
 
   // Runs for every test: fails it on any CSP violation or uncaught page error
   // (which includes React hydration errors).

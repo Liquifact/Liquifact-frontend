@@ -16,6 +16,16 @@ const FOCUSABLE_SELECTOR =
  * - ArrowUp / ArrowDown / Home / End navigate between wallet options.
  * - Tab / Shift+Tab trap focus within the dialog.
  * - Escape closes the dialog (unless a connection is in progress).
+ * @param {object} props
+ * @param {boolean} [props.open]
+ * @param {Array<import("@/lib/types").WalletAdapter>} [props.adapters]
+ * @param {Record<string, boolean>} [props.availability]
+ * @param {string | null} [props.activeWalletId]
+ * @param {string | null} [props.lastWalletId]
+ * @param {boolean} [props.connecting]
+ * @param {string | null} [props.error]
+ * @param {(walletId: string) => void} [props.onSelect]
+ * @param {() => void} [props.onClose]
  */
 export default function WalletPicker({
   open = false,

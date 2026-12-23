@@ -170,3 +170,56 @@ test("escrowFor: registry entry with invalid contractId is ignored", () => {
   const customRegistry = { INV_CORRUPT: "invalid-contract-strkey" };
   assert.equal(escrowFor({ id: "INV_CORRUPT" }, customRegistry), null);
 });
+
+test("invalid registry JSON warns only outside production", () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args.join(" "));
+  try {
+    process.env.NODE_ENV = "development";
+    assert.deepEqual(parseRegistryJson("{broken-json"), {});
+    assert.equal(warnings.length, 1);
+
+    process.env.NODE_ENV = "production";
+    assert.deepEqual(parseRegistryJson("{broken-json"), {});
+    assert.equal(warnings.length, 1);
+  } finally {
+    console.warn = originalWarn;
+    if (prevNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+  }
+});
+
+test("default buildDeployments reads literal NEXT_PUBLIC_* env values for client bundles", async () => {
+  const keys = [
+    "NEXT_PUBLIC_CONTRACT_ID",
+    "NEXT_PUBLIC_CONTRACT_INVOICE_ID",
+    "NEXT_PUBLIC_ESCROW_REGISTRY",
+  ];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  try {
+    process.env.NEXT_PUBLIC_CONTRACT_ID = VALID_CONTRACT_1;
+    process.env.NEXT_PUBLIC_CONTRACT_INVOICE_ID = "INV_7777";
+    process.env.NEXT_PUBLIC_ESCROW_REGISTRY = JSON.stringify({ INV_REGISTRY_ONLY: VALID_CONTRACT_2 });
+
+    const mod = await import(`../lib/escrow/registry.js?literal-env=${Date.now()}`);
+    assert.equal(mod.DEPLOYMENTS.INV_7777, VALID_CONTRACT_1);
+    assert.equal(mod.DEPLOYMENTS.INV_REGISTRY_ONLY, VALID_CONTRACT_2);
+    assert.deepEqual(mod.escrowFor({ id: "INV_REGISTRY_ONLY" }), {
+      contractId: VALID_CONTRACT_2,
+      source: "registry",
+    });
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = previous[key];
+      }
+    }
+  }
+});

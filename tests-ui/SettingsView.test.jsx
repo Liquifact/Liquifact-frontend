@@ -11,6 +11,9 @@ import { NotificationsProvider, useNotifications } from "../components/Notificat
 import { I18nProvider } from "../lib/i18n/I18nProvider.jsx";
 import { getDictionary, LOCALE_COOKIE } from "../lib/i18n/index.js";
 import { BROWSER_NOTIFICATIONS_KEY, STORAGE_KEYS } from "../lib/localData.js";
+import { VIEW_STORAGE_KEY } from "../lib/marketplaceQuery.js";
+import { OUTBOX_KEY } from "../lib/outbox.js";
+import { STORAGE_KEY as SAVED_SEARCHES_KEY } from "../lib/savedSearches.js";
 import SiteFooter from "../components/SiteFooter.jsx";
 import SettingsRoute, { generateMetadata } from "../app/settings/page.js";
 
@@ -237,6 +240,30 @@ test("import cancel writes nothing and a wrong-app file is rejected", async () =
   await user.upload(input, new File([JSON.stringify({ app: "other", version: 1, data: {} })], "bad.json", { type: "application/json" }));
   expect(await screen.findByText("That backup was created by a different app.")).toBeInTheDocument();
   expect(localStorage.getItem("liquifact-theme")).toBe("light");
+});
+
+test("warns about queued offline submissions and preserves them while clearing saved searches and view mode", async () => {
+  const outboxValue = JSON.stringify([
+    { idempotencyKey: "outbox-1", payload: { sme: "Queued SME" }, createdAt: "2026-01-01T00:00:00.000Z" },
+  ]);
+  localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify({ version: 1, items: [] }));
+  localStorage.setItem(VIEW_STORAGE_KEY, "table");
+  localStorage.setItem(OUTBOX_KEY, outboxValue);
+
+  const user = userEvent.setup();
+  render(<Harness />);
+
+  await screen.findByText("1 queued offline invoice submission(s) will be kept and not cleared.");
+  await user.click(screen.getByRole("button", { name: "Clear local data" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("1 queued offline invoice submission(s) will be kept and not cleared.")).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: "Confirm clear" }));
+  expect(await screen.findByText("LiquiFact local data cleared.")).toBeInTheDocument();
+  expect(localStorage.getItem(SAVED_SEARCHES_KEY)).toBeNull();
+  expect(localStorage.getItem(VIEW_STORAGE_KEY)).toBeNull();
+  expect(localStorage.getItem(OUTBOX_KEY)).toBe(outboxValue);
+  expect(screen.getByText("1 queued offline invoice submission(s) will be kept and not cleared.")).toBeInTheDocument();
 });
 
 test("settings and the confirmation dialog have no accessibility violations", async () => {

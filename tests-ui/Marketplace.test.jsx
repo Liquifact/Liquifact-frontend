@@ -17,6 +17,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React, { Suspense } from "react";
+import { applyQuery, DEFAULTS } from "../lib/marketplaceQuery.js";
 
 // ---------------------------------------------------------------------------
 // Shared mutable URL state
@@ -58,16 +59,24 @@ const MOCK_INVOICES = [
   { id: "INV_0005", sme: "Delta Freight",         debtor: "North Star Exports", amount: 5000,  currency: "USDC", fundedAmount: 0,     yieldBps: 1000, dueDate: "2026-10-15", status: "cancelled", onChain: false },
 ];
 
-const listInvoicesMock = vi.fn(() =>
-  Promise.resolve({ data: MOCK_INVOICES, offline: false }),
+const queryInvoicesMock = vi.fn();
+
+const getAccountStateMock = vi.fn(() =>
+  Promise.resolve({ exists: true, xlmBalance: 100, trustlines: [] }),
 );
 
 vi.mock("../lib/api.js", () => ({
-  listInvoices: (...args) => listInvoicesMock(...args),
+  queryInvoices: (...args) => queryInvoicesMock(...args),
+}));
+
+vi.mock("../lib/stellar/horizon.js", () => ({
+  getAccountState: (...args) => getAccountStateMock(...args),
 }));
 
 // Import after mocks are registered
 const { default: Marketplace } = await import("../app/marketplace/Marketplace.jsx");
+const { WalletProvider } = await import("../components/wallet/WalletProvider.jsx");
+const { createWalletAdapter } = await import("../lib/stellar/wallet/adapter.js");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -92,6 +101,28 @@ function navigate(renderResult, newQs) {
   );
 }
 
+/**
+ * Emulate the backend contract for GET /api/invoices: apply every server-side
+ * filter (everything except the client-side `q`) and page the result by
+ * `cursor` (treated as an offset). Mirrors queryInvoices()'s return shape.
+ */
+function serverQuery(source) {
+  return (state, { cursor, limit } = {}) => {
+    const pageSize = limit ?? DEFAULTS.pageSize;
+    const filtered = applyQuery(source, {
+      ...state,
+      q: "", // the backend has no search endpoint
+      page: 1,
+      pageSize: source.length,
+    }).items;
+    const start = cursor ? Number(cursor) : 0;
+    const page = filtered.slice(start, start + pageSize);
+    const nextCursor =
+      start + pageSize < filtered.length ? String(start + pageSize) : null;
+    return Promise.resolve({ data: page, nextCursor, offline: false });
+  };
+}
+
 beforeEach(() => {
   // Always restore real timers first — a fake-timer test that times out would
   // otherwise leave vi.useFakeTimers() active and break every subsequent test's
@@ -101,8 +132,10 @@ beforeEach(() => {
   pushLog.length = 0;
   replaceLog.length = 0;
   window.localStorage.removeItem("liquifact-marketplace-view");
-  listInvoicesMock.mockClear();
-  listInvoicesMock.mockResolvedValue({ data: MOCK_INVOICES, offline: false });
+  getAccountStateMock.mockClear();
+  getAccountStateMock.mockResolvedValue({ exists: true, xlmBalance: 100, trustlines: [] });
+  queryInvoicesMock.mockReset();
+  queryInvoicesMock.mockImplementation(serverQuery(MOCK_INVOICES));
 });
 
 // ---------------------------------------------------------------------------
@@ -120,26 +153,48 @@ describe("Marketplace component", () => {
     expect(screen.getByText("Blue Harbor Logistics")).toBeInTheDocument();
   });
 
-  it("calls listInvoices exactly once on mount with no arguments", async () => {
+  it("queries the server once on mount with the default filters + page size", async () => {
     renderMarketplace();
     await waitFor(() => expect(screen.getByText("Acme Components")).toBeInTheDocument());
-    expect(listInvoicesMock).toHaveBeenCalledTimes(1);
-    expect(listInvoicesMock).toHaveBeenCalledWith();
+    expect(queryInvoicesMock).toHaveBeenCalledTimes(1);
+    expect(queryInvoicesMock).toHaveBeenCalledWith(DEFAULTS, { limit: DEFAULTS.pageSize });
   });
 
-  // ── One fetch across filter changes ───────────────────────────────────────
+  // ── Changing a filter re-queries and replaces the list ────────────────────
 
-  it("does NOT call listInvoices again after a status tab click", async () => {
+  it("re-queries the server and replaces the list after a status tab click", async () => {
     const user = userEvent.setup();
     const result = renderMarketplace();
     await waitFor(() => expect(screen.getByText("Acme Components")).toBeInTheDocument());
-    expect(listInvoicesMock).toHaveBeenCalledTimes(1);
+    expect(queryInvoicesMock).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "Open" }));
     // router.push updated _qs; simulate the URL change taking effect
     navigate(result, _qs);
 
-    expect(listInvoicesMock).toHaveBeenCalledTimes(1);
+    // The server returns only the 2 open invoices and the previous list is
+    // replaced (the count only reaches "2 of 2" once the query resolves).
+    await waitFor(() => expect(screen.getByText(/Showing 1–2 of 2/)).toBeInTheDocument());
+    expect(queryInvoicesMock).toHaveBeenCalledTimes(2);
+
+    expect(screen.getByText("Acme Components")).toBeInTheDocument();
+    expect(screen.queryByText("Blue Harbor Logistics")).not.toBeInTheDocument();
+  });
+
+  it("does NOT re-query when only the client-side search text changes", async () => {
+    const user = userEvent.setup();
+    const result = renderMarketplace();
+    await waitFor(() => expect(screen.getByText("Acme Components")).toBeInTheDocument());
+    expect(queryInvoicesMock).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    navigate(result, _qs);
+    await waitFor(() => expect(queryInvoicesMock).toHaveBeenCalledTimes(2));
+
+    // Changing q (search) stays client-side — the server is not queried again.
+    navigate(result, "status=open&q=north");
+    await waitFor(() => expect(screen.getByText("Northwind Textiles")).toBeInTheDocument());
+    expect(queryInvoicesMock).toHaveBeenCalledTimes(2);
   });
 
   // ── URL updates on discrete filter changes ────────────────────────────────
@@ -321,13 +376,13 @@ describe("Marketplace component", () => {
 
   // ── Offline notice ────────────────────────────────────────────────────────
 
-  it("shows offline notice when API returns offline=true", async () => {
-    listInvoicesMock.mockResolvedValueOnce({ data: MOCK_INVOICES, offline: true });
+  it("shows offline notice when the API reports offline=true", async () => {
+    queryInvoicesMock.mockResolvedValueOnce({ data: MOCK_INVOICES, nextCursor: null, offline: true });
     renderMarketplace();
     await waitFor(() => expect(screen.getByText(/API is unreachable/)).toBeInTheDocument());
   });
 
-  // ── Pagination ────────────────────────────────────────────────────────────
+  // ── Server cursor pagination (Load more) ──────────────────────────────────
 
   function bigList(n = 10) {
     return Array.from({ length: n }, (_, i) => ({
@@ -344,30 +399,54 @@ describe("Marketplace component", () => {
     }));
   }
 
-  describe("with 10 invoices (pagination)", () => {
+  describe("with 10 invoices (server cursor paging)", () => {
     beforeEach(() => {
-      listInvoicesMock.mockResolvedValue({ data: bigList(10), offline: false });
+      // Server emulator that honours the cursor/limit contract over 10 invoices.
+      queryInvoicesMock.mockImplementation(serverQuery(bigList(10)));
     });
 
-    it("renders pagination nav when invoice count exceeds pageSize (9)", async () => {
+    it("shows a Load more control when the API returns a next cursor", async () => {
       renderMarketplace();
-      const nav = await screen.findByRole("navigation", { name: "Pagination" }, { timeout: 5000 });
-      expect(within(nav).getByRole("button", { name: "Page 1" })).toHaveAttribute("aria-current", "page");
-      expect(within(nav).getByRole("button", { name: "Page 2" })).not.toHaveAttribute("aria-current");
+      const btn = await screen.findByRole("button", { name: "Load more" }, { timeout: 5000 });
+      expect(btn).toBeInTheDocument();
+      // Only the first page (9) is rendered, and the count flags more available.
+      expect(screen.getByText(/Showing 9 invoices — more available/)).toBeInTheDocument();
+      expect(screen.queryByText("SME 9")).not.toBeInTheDocument();
     });
 
-    it("Next button pushes page=2 to the URL", async () => {
+    it("Load more requests the next page with the previous cursor and appends it", async () => {
       const user = userEvent.setup();
       renderMarketplace();
-      const nextBtn = await screen.findByRole("button", { name: "Next page" }, { timeout: 5000 });
-      await user.click(nextBtn);
-      expect(pushLog.some((url) => url.includes("page=2"))).toBe(true);
+      const btn = await screen.findByRole("button", { name: "Load more" }, { timeout: 5000 });
+
+      await user.click(btn);
+
+      await waitFor(() => expect(queryInvoicesMock).toHaveBeenCalledTimes(2));
+      // The second request carries the cursor from the first response.
+      expect(queryInvoicesMock).toHaveBeenLastCalledWith(expect.anything(), {
+        cursor: "9",
+        limit: DEFAULTS.pageSize,
+      });
+
+      // The second page is appended and, with no further cursor, the control goes away.
+      await waitFor(() => expect(screen.getByText("SME 9")).toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
     });
 
-    it("Prev button is disabled on page 1", async () => {
-      renderMarketplace();
-      const prevBtn = await screen.findByRole("button", { name: "Previous page" }, { timeout: 5000 });
-      expect(prevBtn).toBeDisabled();
+    it("changing a filter resets the cursor back to the first page", async () => {
+      const user = userEvent.setup();
+      const result = renderMarketplace();
+      const btn = await screen.findByRole("button", { name: "Load more" }, { timeout: 5000 });
+      await user.click(btn);
+      await waitFor(() => expect(queryInvoicesMock).toHaveBeenCalledTimes(2));
+
+      // Change the sort → a fresh first-page request (no cursor) replaces the list.
+      await user.selectOptions(screen.getByLabelText("Sort invoices"), "yield_desc");
+      navigate(result, _qs);
+
+      await waitFor(() => expect(queryInvoicesMock).toHaveBeenCalledTimes(3));
+      const [, opts] = queryInvoicesMock.mock.calls.at(-1);
+      expect(opts.cursor).toBeUndefined();
     });
   });
 });
@@ -409,12 +488,14 @@ describe("Marketplace saved searches", () => {
     expect(stored.items).toHaveLength(1);
     expect(stored.items[0]).toMatchObject({ name: "Open USDC", query: "status=open&currency=USDC&sort=yield_desc" });
 
-    // Move elsewhere (the popover stays open across the URL change), then apply the preset.
+    // Move elsewhere (the popover stays open across the URL change), then apply
+    // the preset. The remembered table view is restored into the URL, so it is
+    // the viewer's current view and is preserved when the preset is applied.
     navigate(result, "status=funded");
     pushLog.length = 0;
     await user.click(screen.getByRole("button", { name: "Apply saved search Open USDC" }));
 
-    expect(pushLog).toEqual(["/marketplace?status=open&currency=USDC&sort=yield_desc"]);
+    expect(pushLog).toEqual(["/marketplace?status=open&currency=USDC&sort=yield_desc&view=table"]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /saved searches/i })).toHaveFocus();
   });
@@ -537,5 +618,66 @@ describe("Marketplace saved searches", () => {
     await user.keyboard("{Enter}");
     expect(pushLog.at(-1)).toBe("/marketplace?status=open");
     expect(trigger).toHaveFocus();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Wallet context integration (non-Freighter adapter)
+// ---------------------------------------------------------------------------
+
+describe("Marketplace wallet context", () => {
+  const TEST_PUBKEY = "GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37";
+
+  it("does not show unfunded notice when a non-Freighter wallet is on the wrong network", async () => {
+    getAccountStateMock.mockResolvedValue({ exists: false, xlmBalance: 0, trustlines: [] });
+    const fakeAdapter = createWalletAdapter({
+      id: "albedo",
+      name: "Albedo",
+      isAvailable: async () => true,
+      connect: async () => TEST_PUBKEY,
+      getAddress: async () => TEST_PUBKEY,
+      getNetwork: async () => "mainnet",
+      signTransaction: async () => ({ signedTxXdr: "" }),
+    });
+
+    render(
+      <WalletProvider adapters={[fakeAdapter]} renderPicker={false}>
+        <Suspense fallback={<div>Loading…</div>}>
+          <Marketplace />
+        </Suspense>
+      </WalletProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("Acme Components")).toBeInTheDocument());
+    expect(getAccountStateMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: /get started/i })).not.toBeInTheDocument();
+  });
+
+  it("shows unfunded notice when a non-Freighter wallet is on the configured network with an unfunded account", async () => {
+    getAccountStateMock.mockResolvedValue({ exists: false, xlmBalance: 0, trustlines: [] });
+    const fakeAdapter = createWalletAdapter({
+      id: "albedo",
+      name: "Albedo",
+      isAvailable: async () => true,
+      connect: async () => TEST_PUBKEY,
+      getAddress: async () => TEST_PUBKEY,
+      getNetwork: async () => "testnet",
+      signTransaction: async () => ({ signedTxXdr: "" }),
+    });
+
+    render(
+      <WalletProvider adapters={[fakeAdapter]} renderPicker={false}>
+        <Suspense fallback={<div>Loading…</div>}>
+          <Marketplace />
+        </Suspense>
+      </WalletProvider>,
+    );
+
+    await waitFor(() =>
+      expect(getAccountStateMock).toHaveBeenCalledWith(TEST_PUBKEY, "testnet"),
+    );
+    expect(
+      await screen.findByText(/doesn't exist on the ledger yet/i),
+    ).toBeInTheDocument();
   });
 });

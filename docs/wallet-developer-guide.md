@@ -136,6 +136,58 @@ Always compare against this constant rather than raw strings to stay in sync wit
 
 ---
 
+## useOptionalWallet()
+
+Called via `useOptionalWallet()` when a `WalletProvider` tree is not present (e.g. isolated renders, embeds, or static HTML pages). Falls back to `freighterAdapter` (`lib/stellar/wallet/freighter-adapter.js`) when no wallet is connected; the hook and `app/marketplace/[id]/InvoiceDetail.jsx` both use this fallback.
+
+### When to use `useWallet()` instead
+
+- Use `useWallet()` when your component is already mounted inside a `<WalletProvider>` tree and you need full wallet state (`state`, `walletData`, `connect`, `disconnect`).
+- Use `useOptionalWallet()` when you need basic wallet connectivity without requiring a `WalletProvider` to be mounted, or when rendering outside the main app shell (e.g. help modals, embeds, static pages).
+- If a `WalletProvider` is present, `useOptionalWallet()` returns its context; otherwise it returns a minimal fallback object with `freighterAdapter` as the signing method.
+
+### Return shape
+
+```js
+{
+  address: string,           // connected address or empty string
+  adapter: WalletAdapter,    // Freighter adapter (or `undefined` if no adapter available)
+  connecting: boolean,
+  openPicker: () => {},      // opens wallet picker if multiple adapters available
+  connect: async () => string, // connects via Freighter, resolves with address
+  getNetwork: async () => string | null, // returns network name
+  getAddress: async () => string | null, // returns current address
+  signTransaction: (xdr, options) => Promise<SignedTransactionResult>,
+  walletName: string | null, // e.g. "Freighter" or `null`
+}
+```
+
+> **Note:** The fallback adapter only implements `signTransaction` via Freighter; advanced wallet features (network switching, address detection beyond Freighter) require `useWallet()` inside a `WalletProvider`.
+
+---
+
+## useOnChainFund return values
+
+The `useOnChainFund` hook returns the following values with one-line descriptions:
+
+| Return value | Description |
+|---|---|
+| `address` | Connected wallet address (or `""` if none) |
+| `connecting` | Whether a connection is in progress |
+| `connect` | Initiate wallet connection (falls back to Freighter) |
+| `openPicker` | Open wallet selection picker (when multiple adapters available) |
+| `walletName` | Connected wallet's display name (or `null`) |
+| `prepare` | Prepare and simulate a funding transaction, opening the review dialog on success |
+| `confirm` | Confirm a reviewed transaction by signing and submitting it |
+| `cancel` | Cancel the current review without opening the wallet |
+| `fund` | Convenience function: prepare then confirm in one flow |
+| `review` | Review data object (amount, escrow, fee, network) or `null` |
+| `busy` | Whether a funding operation is in progress |
+| `state` | Current UI state object (`phase`, `message`, `hash`, `kind`) |
+| `pending` | Whether there is a pending on-chain funding transaction |
+
+---
+
 ## Utility Exports
 
 These helpers are exported from `WalletProvider.jsx` for use in tests and real SDK adapters:

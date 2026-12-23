@@ -72,6 +72,10 @@ vi.mock("@/app/marketplace/[id]/ActivityFeed", () => ({
 }));
 vi.mock("@/components/sme/SmeActionsCard", () => ({ default: () => null }));
 
+const { collateralMock } = vi.hoisted(() => ({
+  collateralMock: { loadCollateral: vi.fn(() => new Promise(() => {})) },
+}));
+vi.mock("@/lib/escrow/collateral", () => collateralMock);
 // Mock next/link to render simple <a> tag
 vi.mock("next/link", () => ({
   default: ({ href, children, ...props }) => (
@@ -428,5 +432,76 @@ describe("marketplace/[id] server page (#1522)", () => {
 
     await expect(InvoicePage({ params: Promise.resolve({ id: "INV_GONE" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     expect(navMock.notFound).toHaveBeenCalledTimes(1);
+  });
+});
+
+const ON_CHAIN_INVOICE = {
+  id: "INV_0001",
+  sme: "Collateral Corp",
+  debtor: "Globex Retail",
+  amount: 100,
+  currency: "USDC",
+  fundedAmount: 0,
+  yieldBps: 800,
+  dueDate: "2027-01-17",
+  status: "open",
+  onChain: true,
+};
+
+describe("InvoiceDetail collateral row (#1648)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiMock.listInvoices.mockResolvedValue({ data: [] });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("shows collateral amount when the contract returns a commitment", async () => {
+    apiMock.getInvoice.mockResolvedValue({ data: ON_CHAIN_INVOICE });
+    collateralMock.loadCollateral.mockResolvedValue({ amount: "50000000", asset: "USDC", recordedAt: null });
+
+    render(<InvoiceDetail id="INV_0001" />, { wrapper: TxTrackerProvider });
+
+    await waitFor(() => expect(screen.getByText("Collateral Corp")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/SME collateral/i)).toBeInTheDocument());
+    expect(screen.getByText(/50000000 USDC/i)).toBeInTheDocument();
+  });
+
+  it("shows 'None recorded' when the contract returns None (null)", async () => {
+    apiMock.getInvoice.mockResolvedValue({ data: ON_CHAIN_INVOICE });
+    collateralMock.loadCollateral.mockResolvedValue(null);
+
+    render(<InvoiceDetail id="INV_0001" />, { wrapper: TxTrackerProvider });
+
+    await waitFor(() => expect(screen.getByText("Collateral Corp")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/SME collateral/i)).toBeInTheDocument());
+    expect(screen.getByText(/None recorded/i)).toBeInTheDocument();
+  });
+
+  it("hides the collateral row on read failure (no error block rendered)", async () => {
+    apiMock.getInvoice.mockResolvedValue({ data: ON_CHAIN_INVOICE });
+    collateralMock.loadCollateral.mockRejectedValue(new Error("RPC error"));
+
+    render(<InvoiceDetail id="INV_0001" />, { wrapper: TxTrackerProvider });
+
+    await waitFor(() => expect(screen.getByText("Collateral Corp")).toBeInTheDocument());
+    // Row must not appear at all
+    expect(screen.queryByText(/SME collateral/i)).not.toBeInTheDocument();
+    // No error block from the collateral read
+    expect(screen.queryByText(/RPC error/i)).not.toBeInTheDocument();
+  });
+
+  it("does not show the collateral row for off-chain invoices", async () => {
+    apiMock.getInvoice.mockResolvedValue({
+      data: { ...ON_CHAIN_INVOICE, onChain: false },
+    });
+    collateralMock.loadCollateral.mockResolvedValue({ amount: "1000", asset: "XLM", recordedAt: null });
+
+    render(<InvoiceDetail id="INV_0001" />, { wrapper: TxTrackerProvider });
+
+    await waitFor(() => expect(screen.getByText("Collateral Corp")).toBeInTheDocument());
+    expect(screen.queryByText(/SME collateral/i)).not.toBeInTheDocument();
   });
 });
