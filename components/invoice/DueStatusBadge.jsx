@@ -22,7 +22,7 @@ export function dueStatusLabelKey(status) {
  * due date is missing. The state is conveyed by text and an icon, with color
  * as a secondary cue only.
  */
-export default function DueStatusBadge({ invoice, nowMs }) {
+export default function DueStatusBadge({ invoice, nowMs = undefined }) {
   const t = useT();
   const status = dueStatus(invoice, nowMs);
   if (!status || status.kind === "closed") return null;

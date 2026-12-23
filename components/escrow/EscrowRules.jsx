@@ -20,7 +20,7 @@ function formatDeadline(t, unixSeconds, nowMs = Date.now()) {
   return t("rules.relative", { date: utc, relative: rel });
 }
 
-function RuleRow({ label, value, tone }) {
+function RuleRow({ label, value, tone = undefined }) {
   return (
     <li className={`rules-row${tone ? ` rules-${tone}` : ""}`}>
       <span className="k">{label}</span>
@@ -33,7 +33,7 @@ function RuleRow({ label, value, tone }) {
  * Compact "Escrow rules" list for one on-chain invoice: the funding
  * constraints read from the escrow contract, with status flags.
  * @param {object} props
- * @param {object} props.constraints - result of loadConstraints
+ * @param {import("@/lib/types").EscrowConstraints | null} props.constraints - result of loadConstraints
  * @param {string} [props.currency] - asset code for amount display
  */
 export default function EscrowRules({ constraints, currency = "XLM" }) {

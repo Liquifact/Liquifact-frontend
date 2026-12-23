@@ -66,6 +66,7 @@ export default function Portfolio({
   const [readings, setReadings] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const [state, setState] = useState({ loadedKey: null, error: false, invoices: [], contributions: {}, refunded: {} });
   const [reloadKey, setReloadKey] = useState(0);
   const [filter, setFilter] = useState("all");
   const [draftAddress, setDraftAddress] = useState("");
@@ -103,6 +104,20 @@ export default function Portfolio({
       .catch(() => { if (active) setAddress(null); });
     return () => { active = false; };
   }, [hasWallet, walletAddress, getAddress]);
+    let active = true;
+    Promise.resolve(getAddress())
+      .then((a) => {
+        if (active) setAddress(a || null);
+      })
+      .catch(() => {
+        if (active) setAddress(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [getAddress]);
+
+  const requestKey = address ? `${address}:${reloadKey}` : null;
 
   useEffect(() => {
     loadBook();
@@ -138,6 +153,7 @@ export default function Portfolio({
       setError(false);
       return undefined;
     }
+    if (!address || !requestKey) return undefined;
     let active = true;
     setLoading(true);
     setError(false);
@@ -167,6 +183,7 @@ export default function Portfolio({
         setInvoices(list);
         setReadings(nextReadings);
         setLoading(false);
+        setState({ loadedKey: requestKey, error: false, invoices, contributions, refunded });
       } catch {
         if (active) {
           setLoading(false);
@@ -174,6 +191,7 @@ export default function Portfolio({
           setInvoices([]);
           setReadings({});
         }
+        if (active) setState({ loadedKey: requestKey, error: true, invoices: [], contributions: {}, refunded: {} });
       }
     })();
 
@@ -181,6 +199,9 @@ export default function Portfolio({
       active = false;
     };
   }, [trackedEntries, loadInvoices, resolveEscrow, readContribution, readRefunded, reloadKey]);
+  }, [address, requestKey, loadInvoices, resolveEscrow, readContribution, readRefunded]);
+
+  const isLoading = Boolean(address) && state.loadedKey !== requestKey;
 
   const { rows, perAddress, totals } = useMemo(
     () => buildMultiPortfolio({ invoices, addresses: trackedEntries, readings }),
@@ -250,6 +271,7 @@ export default function Portfolio({
 
   let body;
   if (address === undefined) {
+  if (address === undefined || isLoading) {
     body = (
       <div aria-busy="true" role="status" aria-live="polite">
         <span className="sr-only">{t("portfolio.loading")}</span>
@@ -367,10 +389,17 @@ export default function Portfolio({
             <p className="lead">{t("portfolio.lead")}</p>
           </div>
           {visibleRows.length > 0 && (
-            <span className="pill" aria-live="polite">
               {t("portfolio.count", { count: visibleRows.length })}
-            </span>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            {rows.length > 0 && (
+              <span className="pill" aria-live="polite">
+                {t("portfolio.count", { count: rows.length })}
+              </span>
+            )}
+            <Link href="/portfolio/statement" className="btn btn-secondary">
+              {t("portfolio.statementLink")}
+            </Link>
+          </div>
         </div>
 
         <div className="card" style={{ padding: 20, marginBottom: 20 }}>

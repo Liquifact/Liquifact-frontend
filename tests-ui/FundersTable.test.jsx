@@ -39,6 +39,14 @@ describe("FundersTable", () => {
     expect(screen.getByText("75.00%")).toBeTruthy();
   });
 
+  it("passes the per-invoice contract id to the funders loader", async () => {
+    const ALT_CONTRACT = "CA3D5KRYMCMUZKMAQTCZZRM5RUMSSS6RIYRHQD2ELHSH4ENCQA6KZ7PW";
+    const loader = makeLoader({ 1: [] });
+    render(<FundersTable contractId={ALT_CONTRACT} loadFundersFn={loader} />);
+    await waitFor(() => expect(loader).toHaveBeenCalled());
+    expect(loader.mock.calls[0][0]).toMatchObject({ contractId: ALT_CONTRACT, page: 1 });
+  });
+
   it("tags the connected wallet row as You", async () => {
     const loader = makeLoader({ 1: [[ME, "10000000"], [G(2), "10000000"]] });
     render(<FundersTable loadFundersFn={loader} connectedAddress={ME} />);

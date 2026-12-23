@@ -30,6 +30,12 @@ import {
 } from "../../lib/invest/deriveExitUi.js";
 import { useT } from "../../lib/i18n/I18nProvider.jsx";
 import { rich, translateKnown } from "../../lib/i18n/rich.js";
+import { isSignatureCancelled } from "../../lib/stellar/wallet/adapter.js";
+import {
+  createAdapterSigner,
+  selectWalletAdapter,
+} from "../../lib/stellar/wallet/signer.js";
+import { useOptionalWallet } from "../wallet/WalletProvider.jsx";
 
 // Display-only translation of the fixed English messages produced by
 // deriveExitUi / parseStroops and buildSignSubmit's status callback.
@@ -48,6 +54,7 @@ const KNOWN_MESSAGES = {
   "Waiting for signature…": "exit.status.waitingSignature",
   "Submitting…": "exit.status.submitting",
   "Confirming on-chain…": "exit.status.confirming",
+  "Signature cancelled": "invoice.chain.cancelled",
 };
 
 // ── Status-string → escrow integer (API record uses strings; contract uses ints)
@@ -73,6 +80,7 @@ const INITIAL = {
   busyMsg: "",
   successMsg: null,
   errorMsg: null,
+  errorKind: "err",
 };
 
 function reducer(state, action) {
@@ -89,19 +97,20 @@ function reducer(state, action) {
         paused: action.paused,
         successMsg: null,
         errorMsg: null,
+        errorKind: "err",
       };
     case "REFRESH_CONTRIBUTION":
       return { ...state, contribution: action.contribution, refunded: action.refunded };
     case "INPUT":
-      return { ...state, amountInput: action.value, amountError: null, errorMsg: null };
+      return { ...state, amountInput: action.value, amountError: null, errorMsg: null, errorKind: "err" };
     case "INPUT_ERR":
       return { ...state, amountError: action.error };
     case "SHOW_CONFIRM":
-      return { ...state, confirming: true, errorMsg: null };
+      return { ...state, confirming: true, errorMsg: null, errorKind: "err" };
     case "HIDE_CONFIRM":
       return { ...state, confirming: false };
     case "BUSY":
-      return { ...state, busy: true, busyMsg: action.msg, errorMsg: null, successMsg: null };
+      return { ...state, busy: true, busyMsg: action.msg, errorMsg: null, errorKind: "err", successMsg: null };
     case "STATUS_MSG":
       return { ...state, busyMsg: action.msg };
     case "SUCCESS":
@@ -112,6 +121,7 @@ function reducer(state, action) {
         confirming: false,
         successMsg: action.msg,
         errorMsg: null,
+        errorKind: "err",
         amountInput: "",
         amountError: null,
       };
@@ -122,6 +132,7 @@ function reducer(state, action) {
         busyMsg: "",
         confirming: false,
         errorMsg: action.msg,
+        errorKind: action.kind || "err",
         successMsg: null,
       };
     default:
@@ -129,18 +140,35 @@ function reducer(state, action) {
   }
 }
 
-// ── Component ────────────────────────────────────────────────────────────────
+/**
+ * @param {object} props
+ * @param {string} props.investorAddress - Connected wallet's full G-address
+ * @param {string} props.invoiceStatus - Escrow status from the API record ("open"|"cancelled"|…)
+ * @param {() => void} [props.onContribRefresh] - Called after a successful action so the parent can re-fetch the invoice
+ */
 export default function ExitPanel({ investorAddress, invoiceStatus, onContribRefresh }) {
   const [s, dispatch] = useReducer(reducer, INITIAL);
   const uid = useId();
   const dialogRef = useRef(null);
   const firstFocusRef = useRef(null);
   const amountInputRef = useRef(null);
+  const walletContext = useOptionalWallet();
+  const activeAdapter = selectWalletAdapter(walletContext);
   const t = useT();
   // Read through a ref so a locale switch never re-runs the on-chain load.
   const tRef = useRef(t);
-  tRef.current = t;
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const tr = (text) => translateKnown(t, KNOWN_MESSAGES, text);
+
+  const signingOptions = () => {
+    if (!activeAdapter) return {};
+    return {
+      sign: createAdapterSigner(activeAdapter, { address: investorAddress }),
+      getNetwork: () => activeAdapter.getNetwork(),
+    };
+  };
 
   // Derive UI mode from on-chain state
   const statusInt = toStatusInt(invoiceStatus);
@@ -159,8 +187,8 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
       const [contribution, refunded, legalHold, paused] = await Promise.all([
         fetchContribution(investorAddress),
         fetchIsRefunded(investorAddress),
-        fetchLegalHold(investorAddress),
-        fetchIsPaused(investorAddress),
+        fetchLegalHold(),
+        fetchIsPaused(),
       ]);
       dispatch({ type: "LOADED", contribution, refunded, legalHold, paused });
     } catch (e) {
@@ -208,7 +236,8 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
         "refund",
         buildRefundArgs(investorAddress),
         investorAddress,
-        (msg) => dispatch({ type: "STATUS_MSG", msg })
+        (msg) => dispatch({ type: "STATUS_MSG", msg }),
+        signingOptions()
       );
       const newContrib = await fetchContribution(investorAddress);
       const newRefunded = await fetchIsRefunded(investorAddress);
@@ -216,9 +245,8 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
       dispatch({ type: "SUCCESS", msg: t("exit.refundSuccess") });
       onContribRefresh?.();
     } catch (e) {
-      if (e?.userCancelled) {
-        dispatch({ type: "ERROR", msg: null }); // silent cancel
-        dispatch({ type: "LOADED", contribution: s.contribution, refunded: s.refunded, legalHold: s.legalHold, paused: s.paused });
+      if (isSignatureCancelled(e) || e?.userCancelled) {
+        dispatch({ type: "ERROR", msg: "Signature cancelled", kind: "neutral" });
         return;
       }
       dispatch({
@@ -236,7 +264,7 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
   function onUnfundSubmit(e) {
     e.preventDefault();
     const result = parseStroops(s.amountInput, s.contribution);
-    if (result.error) {
+    if ("error" in result) {
       dispatch({ type: "INPUT_ERR", error: result.error });
       return;
     }
@@ -251,7 +279,7 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
   // ── Unfund execution (called from confirmation dialog) ──────────────────
   async function onUnfundConfirm() {
     const result = parseStroops(s.amountInput, s.contribution);
-    if (result.error) {
+    if ("error" in result) {
       dispatch({ type: "ERROR", msg: result.error });
       return;
     }
@@ -261,7 +289,8 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
         "unfund",
         buildUnfundArgs(investorAddress, result.stroops),
         investorAddress,
-        (msg) => dispatch({ type: "STATUS_MSG", msg })
+        (msg) => dispatch({ type: "STATUS_MSG", msg }),
+        signingOptions()
       );
       const newContrib = await fetchContribution(investorAddress);
       dispatch({ type: "REFRESH_CONTRIBUTION", contribution: newContrib, refunded: false });
@@ -271,8 +300,8 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
       });
       onContribRefresh?.();
     } catch (e) {
-      if (e?.userCancelled) {
-        dispatch({ type: "HIDE_CONFIRM" });
+      if (isSignatureCancelled(e) || e?.userCancelled) {
+        dispatch({ type: "ERROR", msg: "Signature cancelled", kind: "neutral" });
         return;
       }
       dispatch({
@@ -400,7 +429,11 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
           </div>
         )}
         {s.errorMsg && (
-          <div className="notice notice-err" role="alert" style={{ marginTop: 12 }}>
+          <div
+            className={`notice notice-${s.errorKind}`}
+            role={s.errorKind === "err" ? "alert" : "status"}
+            style={{ marginTop: 12 }}
+          >
             {tr(s.errorMsg)}
           </div>
         )}
@@ -425,10 +458,12 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
               amount: (
                 <strong>
                   {t("exit.xlmAmount", {
-                    amount:
-                      parseStroops(s.amountInput, s.contribution).stroops != null
-                        ? formatStroops(parseStroops(s.amountInput, s.contribution).stroops)
-                        : s.amountInput,
+                    amount: (() => {
+                      const parsed = parseStroops(s.amountInput, s.contribution);
+                      return "stroops" in parsed && parsed.stroops != null
+                        ? formatStroops(parsed.stroops)
+                        : s.amountInput;
+                    })(),
                   })}
                 </strong>
               ),
