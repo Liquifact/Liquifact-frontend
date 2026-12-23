@@ -140,7 +140,12 @@ function reducer(state, action) {
   }
 }
 
-// ── Component ────────────────────────────────────────────────────────────────
+/**
+ * @param {object} props
+ * @param {string} props.investorAddress - Connected wallet's full G-address
+ * @param {string} props.invoiceStatus - Escrow status from the API record ("open"|"cancelled"|…)
+ * @param {() => void} [props.onContribRefresh] - Called after a successful action so the parent can re-fetch the invoice
+ */
 export default function ExitPanel({ investorAddress, invoiceStatus, onContribRefresh }) {
   const [s, dispatch] = useReducer(reducer, INITIAL);
   const uid = useId();
@@ -152,7 +157,9 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
   const t = useT();
   // Read through a ref so a locale switch never re-runs the on-chain load.
   const tRef = useRef(t);
-  tRef.current = t;
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const tr = (text) => translateKnown(t, KNOWN_MESSAGES, text);
 
   const signingOptions = () => {
@@ -180,8 +187,8 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
       const [contribution, refunded, legalHold, paused] = await Promise.all([
         fetchContribution(investorAddress),
         fetchIsRefunded(investorAddress),
-        fetchLegalHold(investorAddress),
-        fetchIsPaused(investorAddress),
+        fetchLegalHold(),
+        fetchIsPaused(),
       ]);
       dispatch({ type: "LOADED", contribution, refunded, legalHold, paused });
     } catch (e) {
@@ -257,7 +264,7 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
   function onUnfundSubmit(e) {
     e.preventDefault();
     const result = parseStroops(s.amountInput, s.contribution);
-    if (result.error) {
+    if ("error" in result) {
       dispatch({ type: "INPUT_ERR", error: result.error });
       return;
     }
@@ -272,7 +279,7 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
   // ── Unfund execution (called from confirmation dialog) ──────────────────
   async function onUnfundConfirm() {
     const result = parseStroops(s.amountInput, s.contribution);
-    if (result.error) {
+    if ("error" in result) {
       dispatch({ type: "ERROR", msg: result.error });
       return;
     }
@@ -451,10 +458,12 @@ export default function ExitPanel({ investorAddress, invoiceStatus, onContribRef
               amount: (
                 <strong>
                   {t("exit.xlmAmount", {
-                    amount:
-                      parseStroops(s.amountInput, s.contribution).stroops != null
-                        ? formatStroops(parseStroops(s.amountInput, s.contribution).stroops)
-                        : s.amountInput,
+                    amount: (() => {
+                      const parsed = parseStroops(s.amountInput, s.contribution);
+                      return "stroops" in parsed && parsed.stroops != null
+                        ? formatStroops(parsed.stroops)
+                        : s.amountInput;
+                    })(),
                   })}
                 </strong>
               ),

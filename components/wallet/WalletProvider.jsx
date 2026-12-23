@@ -4,10 +4,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { validateWalletAdapter } from "@/lib/stellar/wallet/adapter.js";
 import { normalizeAdapterCancellation } from "@/lib/stellar/wallet/signer.js";
 import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
+import { xbullAdapter } from "@/lib/stellar/wallet/xbull-adapter.js";
 import WalletPicker from "./WalletPicker.jsx";
 
 export const LAST_WALLET_STORAGE_KEY = "liquifact-last-wallet-id";
-export const DEFAULT_ADAPTERS = Object.freeze([freighterAdapter]);
+export const DEFAULT_ADAPTERS = Object.freeze([freighterAdapter, xbullAdapter]);
 
 export const WalletContext = createContext(null);
 
@@ -69,6 +70,11 @@ function normalizeSignedResult(result, fallbackAddress) {
 /**
  * Provides multi-wallet adapter state, persisted last-wallet selection,
  * transaction signing, and an accessible WalletPicker dialog.
+ * @param {object} props
+ * @param {any} props.children
+ * @param {readonly import("@/lib/types").WalletAdapter[]} [props.adapters]
+ * @param {string} [props.storageKey]
+ * @param {boolean} [props.renderPicker]
  */
 export function WalletProvider({
   children,

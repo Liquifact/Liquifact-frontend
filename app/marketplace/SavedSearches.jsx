@@ -17,7 +17,11 @@ import {
   listSavedSearches,
   removeSearch,
   saveSearch,
+  setSearchAlerts,
 } from "@/lib/savedSearches";
+import { LOCAL_DATA_CHANGED_EVENT } from "@/lib/localData";
+
+const SAVED_SEARCHES_KEY = "liquifact-saved-searches";
 
 const ERROR_KEYS = {
   [ERRORS.EMPTY_NAME]: "marketplace.presets.error.empty",
@@ -48,7 +52,13 @@ export default function SavedSearches({ currentQuery, onApply }) {
 
   // Read storage after mount only, so server and first client render match.
   useEffect(() => {
-    setItems(listSavedSearches());
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setItems(listSavedSearches());
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const close = useCallback((restoreFocus) => {
@@ -58,8 +68,6 @@ export default function SavedSearches({ currentQuery, onApply }) {
 
   useEffect(() => {
     if (!open) return undefined;
-    // Re-read in case another tab changed the list.
-    setItems(listSavedSearches());
     inputRef.current?.focus();
 
     function onKeyDown(e) {
@@ -86,7 +94,10 @@ export default function SavedSearches({ currentQuery, onApply }) {
 
   function toggle() {
     setStatus({ kind: "", text: "" });
-    setOpen((o) => !o);
+    const nextOpen = !open;
+    // Re-read in case another tab changed the list.
+    if (nextOpen) setItems(listSavedSearches());
+    setOpen(nextOpen);
   }
 
   function errorText(code) {
@@ -104,6 +115,7 @@ export default function SavedSearches({ currentQuery, onApply }) {
     }
     setName("");
     setStatus({ kind: "ok", text: t("marketplace.presets.saved", { name: res.item.name }) });
+    notifySavedSearchesChanged();
   }
 
   function onDelete(item, index) {
@@ -114,12 +126,31 @@ export default function SavedSearches({ currentQuery, onApply }) {
       return;
     }
     setStatus({ kind: "ok", text: t("marketplace.presets.deleted", { name: item.name }) });
+    notifySavedSearchesChanged();
     // Keep focus inside the popover: next row's apply button, else the name field.
     requestAnimationFrame(() => {
       const buttons = rootRef.current?.querySelectorAll("[data-preset-apply]") ?? [];
       const target = buttons[Math.min(index, buttons.length - 1)];
       (target ?? inputRef.current)?.focus();
     });
+  }
+
+  function onToggleAlerts(item, alerts) {
+    const res = setSearchAlerts(item.id, alerts);
+    setItems(res.items);
+    if (!res.ok) {
+      setStatus({ kind: "err", text: errorText(res.error) });
+      return;
+    }
+    setStatus({
+      kind: "ok",
+      text: t(alerts ? "marketplace.presets.alertsEnabled" : "marketplace.presets.alertsDisabled", { name: item.name }),
+    });
+    notifySavedSearchesChanged();
+  }
+
+  function notifySavedSearchesChanged() {
+    window.dispatchEvent(new CustomEvent(LOCAL_DATA_CHANGED_EVENT, { detail: { keys: [SAVED_SEARCHES_KEY] } }));
   }
 
   function onApplyPreset(item) {
@@ -187,6 +218,15 @@ export default function SavedSearches({ currentQuery, onApply }) {
                   >
                     {item.name}
                   </button>
+                  <label className="mq-presets-alert">
+                    <input
+                      type="checkbox"
+                      checked={item.alerts}
+                      aria-label={t("marketplace.presets.alertsLabel", { name: item.name })}
+                      onChange={(event) => onToggleAlerts(item, event.target.checked)}
+                    />
+                    {t("marketplace.presets.alerts")}
+                  </label>
                   <button
                     type="button"
                     className="btn-ghost mq-presets-delete"
