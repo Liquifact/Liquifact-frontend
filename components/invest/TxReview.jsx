@@ -32,6 +32,7 @@ export default function TxReview({
   yieldBps = null,
   fees = null,
   feeError = null,
+  commitmentLockSecs,
   onConfirm,
   onCancel,
   busy = false,
@@ -166,6 +167,15 @@ export default function TxReview({
                   </dd>
                 </>
               )}
+            </>
+          )}
+
+          {commitmentLockSecs > 0 && (
+            <>
+              <dt className="muted">Lock period</dt>
+              <dd style={{ margin: 0, fontWeight: 600, textAlign: "right" }} data-testid="review-lock">
+                {Math.round(commitmentLockSecs / 86400)} days
+              </dd>
             </>
           )}
         </dl>

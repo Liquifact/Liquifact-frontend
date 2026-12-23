@@ -7,11 +7,12 @@
  *
  * Props:
  *   invoiceId string  - invoice identifier for server quote requests
- *   amount    string  - current fund-form amount ("" when empty)
- *   yieldBps  number  - invoice yield in basis points
- *   dueDate   string  - invoice due date (ISO date)
- *   currency  string  - invoice currency (defaults to USDC)
- *   nowMs     number  - optional clock override for tests
+ *   amount       string  - current fund-form amount ("" when empty)
+ *   yieldBps     number  - invoice base yield in basis points
+ *   tierYieldBps number  - optional: chosen tier's yield bps (overrides yieldBps for projection)
+ *   dueDate      string  - invoice due date (ISO date)
+ *   currency     string  - invoice currency (defaults to USDC)
+ *   nowMs        number  - optional clock override for tests
  */
 "use client";
 
@@ -54,6 +55,7 @@ function project({ value, currency, yieldBps, days, performanceFeeBps }) {
   return { kind: "ok", payout, gross: payout, fee: null, net: null, profit, days, apr: annualizedRate({ yieldBps, days }) };
 }
 
+export default function YieldCalculator({ amount = "", yieldBps, tierYieldBps, dueDate, currency = "USDC", nowMs }) {
 /**
  * @param {object} props
  * @param {string} [props.amount] - current fund-form amount ("" when empty)
@@ -110,6 +112,8 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
 
   const performanceFeeBps = fees?.performanceFeeBps ?? null;
   const days = daysToDue(dueDate, nowMs);
+  const effectiveBps = tierYieldBps != null ? tierYieldBps : yieldBps;
+  const result = project({ value, currency, yieldBps: effectiveBps, days });
   const localResult = project({ value, currency, yieldBps, days });
   const trimmed = value.trim();
 
@@ -180,6 +184,10 @@ export default function YieldCalculator({ amount = "", yieldBps, dueDate, curren
             aria-describedby={hintId}
           />
           <span className="hint" id={hintId}>
+            Yield {bpsToPercent(effectiveBps)} at maturity.
+            {tierYieldBps != null && tierYieldBps !== yieldBps && (
+              <> (locked tier; base {bpsToPercent(yieldBps)})</>
+            )}
             {t("yield.hint", { percent: bpsToPercent(yieldBps, locale) })}
             Yield {bpsToPercent(yieldBps, locale)} at maturity.
           </span>

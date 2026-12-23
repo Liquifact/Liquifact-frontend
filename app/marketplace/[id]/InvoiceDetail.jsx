@@ -40,6 +40,7 @@ import { loadCollateral } from "@/lib/escrow/collateral";
 import { bpsToPercent, formatAmount, formatDate, fundedPercent, shortAddress } from "@/lib/format";
 import * as money from "@/lib/money";
 import { computeListMedians, scoreInvoice } from "@/lib/risk";
+import { loadYieldTiers } from "@/lib/escrow/tiers";
 // Pure helpers from validate.js — zero SDK dependency.  Off-chain pages import
 // these without ever evaluating @stellar/stellar-sdk.
 import { validateContribution, maxFillAmount, CODES } from "@/lib/escrow/validate";
@@ -190,6 +191,8 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const [rules, setRules] = useState({ loading: false, data: null, error: null });
   const [fees, setFees] = useState({ loading: false, data: null, error: null });
   const [collateral, setCollateral] = useState({ loading: false, data: undefined });
+  const [tiers, setTiers] = useState([]);
+  const [selectedTierLockSecs, setSelectedTierLockSecs] = useState(0);
   const { follow, unfollow, isFollowing } = useNotifications();
   const [walletAddress, setWalletAddress] = useState(null);
   const [positionNonce, setPositionNonce] = useState(0);
@@ -359,6 +362,23 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inv?.onChain, contractId]);
 
+  // Load yield tiers once per page view (on-chain only); silently ignore failures.
+  useEffect(() => {
+    if (!inv?.onChain) return undefined;
+    let alive = true;
+    loadYieldTiers({})
+      .then((data) => {
+        if (alive) {
+          setTiers(data);
+          setSelectedTierLockSecs(0);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [inv?.onChain]);
+
   // Status-level blockers (paused / legal hold / deadline / not open) apply
   // regardless of the typed amount; checked with a zero amount so amount
   // rules never mask them (status codes sort first in validateContribution).
@@ -384,6 +404,8 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const constraintText = (v) => (v && CONSTRAINT_KEYS.has(v.code) ? t(`invoice.constraint.${v.code}`) : v?.message);
   const chainText = (text) => translateKnown(t, CHAIN_MESSAGES, text);
   const maxFill = rules.data ? maxFillAmount(rules.data) : null;
+  const selectedTier = tiers.find((t) => t.lockSecs === selectedTierLockSecs) ?? null;
+  const commitmentLockSecs = selectedTier ? selectedTier.lockSecs : undefined;
   const fundDisabled = busy || state.offline || noEscrow || blocking !== null || (validation !== null && !validation.ok);
 
   async function handleConfirmReview() {
@@ -431,8 +453,8 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     if (inv?.onChain) {
       // On-chain invoices: simulate & prepare fund(investor, amount), opening review dialog.
       const fundedInput = amount.trim();
-      await chain.prepare(inv, fundedInput, refreshInvoice);
-      const result = await chain.fund(inv, fundedInput, refreshInvoice);
+      await chain.prepare(inv, fundedInput, refreshInvoice, { commitmentLockSecs });
+      const result = await chain.fund(inv, fundedInput, refreshInvoice, { commitmentLockSecs });
       if (result?.status === "SUCCESS") {
         if (result.hash) {
           try {
@@ -705,6 +727,28 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                     {t("invoice.rulesError")}
                   </div>
                 )}
+                {inv.onChain && tiers.length > 0 && (
+                  <div className="field" style={{ marginBottom: 10 }}>
+                    <label htmlFor="tier-select">{t("invoice.tier.label")}</label>
+                    <select
+                      id="tier-select"
+                      className="focus-ring"
+                      value={selectedTierLockSecs}
+                      onChange={(e) => setSelectedTierLockSecs(Number(e.target.value))}
+                      disabled={fundingBusy || chain.pending}
+                    >
+                      <option value={0}>{t("invoice.tier.base")} · {bpsToPercent(inv.yieldBps)}</option>
+                      {tiers.map((tier) => (
+                        <option key={tier.lockSecs} value={tier.lockSecs}>
+                          {t("invoice.tier.option", {
+                            lockDays: Math.round(tier.lockSecs / 86400),
+                            yield: bpsToPercent(tier.yieldBps),
+                          })}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 {inv.onChain && <TokenCheck invoice={inv} check={tokenCheck} />}
                 <button
                   className="btn btn-primary focus-ring"
@@ -779,6 +823,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 yieldBps={inv.yieldBps}
                 fees={fees.data}
                 feeError={fees.error}
+                commitmentLockSecs={chain.review.commitmentLockSecs}
                 onConfirm={handleConfirmReview}
                 onCancel={chain.cancel}
                 busy={chain.busy}
@@ -819,6 +864,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
             invoiceId={inv.id}
             amount={amount}
             yieldBps={inv.yieldBps}
+            tierYieldBps={selectedTier ? selectedTier.yieldBps : undefined}
             dueDate={inv.dueDate}
             currency={inv.currency || "USDC"}
             fees={inv.onChain ? fees.data : null}
