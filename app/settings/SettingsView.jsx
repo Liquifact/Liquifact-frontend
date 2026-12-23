@@ -18,7 +18,12 @@ function browserStorage(area = "localStorage") {
 function describeDeviceData() {
   const local = describeLocalData(browserStorage());
   const session = describeLocalData(browserStorage("sessionStorage"), [DRAFT_KEY]);
-  return { count: local.count + session.count, bytes: local.bytes + session.bytes, available: local.available && session.available };
+  return {
+    count: local.count + session.count,
+    bytes: local.bytes + session.bytes,
+    available: local.available && session.available,
+    pendingOutboxCount: local.pendingOutboxCount,
+  };
 }
 
 // Friendly i18n suffix per allowlisted backup key (settings.backup.keys.*).
@@ -260,6 +265,9 @@ export default function SettingsView() {
               aria-label={t("settings.backup.inputLabel")}
               onChange={onImportFile}
             />
+            {summary?.pendingOutboxCount > 0 && (
+              <p className="muted" role="status">{t("settings.outboxPending", { count: summary.pendingOutboxCount })}</p>
+            )}
             <button type="button" className="btn btn-ghost" ref={clearButton} disabled={!summary || permissionBusy} onClick={() => { dialog.current.showModal(); cancelButton.current?.focus(); }}>
               {t("settings.clear")}
             </button>
@@ -269,6 +277,9 @@ export default function SettingsView() {
           onCancel={(event) => { event.preventDefault(); closeDialog(); }}>
           <h2 id="settings-clear-title">{t("settings.confirmTitle")}</h2>
           <p id="settings-clear-description">{t("settings.confirmBody")}</p>
+          {summary?.pendingOutboxCount > 0 && (
+            <p className="muted">{t("settings.outboxPending", { count: summary.pendingOutboxCount })}</p>
+          )}
           <div className="btn-row">
             <button type="button" ref={cancelButton} className="btn btn-ghost" onClick={closeDialog}>{t("settings.cancel")}</button>
             <button type="button" className="btn btn-primary" onClick={confirmClear}>{t("settings.confirmClear")}</button>

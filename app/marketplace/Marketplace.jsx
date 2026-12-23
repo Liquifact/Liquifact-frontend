@@ -28,6 +28,7 @@ import {
   MIN_YIELD_OPTIONS,
   SORT_OPTIONS,
   STATUSES,
+  VIEW_STORAGE_KEY,
   parseQuery,
   serializeQuery,
 } from "@/lib/marketplaceQuery";
@@ -37,8 +38,6 @@ const STATUS_TABS = [
   { v: "", key: "marketplace.filter.all" },
   ...STATUSES.map((s) => ({ v: s, key: `marketplace.filter.${s}` })),
 ];
-
-const VIEW_STORAGE_KEY = "liquifact-marketplace-view";
 
 /**
  * Detect whether a connected wallet's account is absent from the ledger.
