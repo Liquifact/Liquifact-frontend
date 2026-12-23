@@ -92,7 +92,7 @@ function contributionErrorText(t, error, remaining, currency, locale) {
 }
 
 // Constraint codes with a dictionary entry (invoice.constraint.<CODE>).
-const CONSTRAINT_KEYS = new Set(["PAUSED", "LEGAL_HOLD", "DEADLINE_PASSED", "NOT_OPEN", "BELOW_FLOOR", "ABOVE_INVESTOR_CAP", "ABOVE_CAPACITY"]);
+const CONSTRAINT_KEYS = new Set(["PAUSED", "LEGAL_HOLD", "EXPIRED", "DEADLINE_PASSED", "NOT_OPEN", "BELOW_FLOOR", "ABOVE_INVESTOR_CAP", "ABOVE_CAPACITY"]);
 
 // Display-only translation of the fixed English phases/messages emitted by
 // useOnChainFund; dynamic messages (wallet/RPC errors) pass through unchanged.
@@ -132,7 +132,7 @@ const ExitPanel = dynamic(() => import("@/components/invest/ExitPanel"), { ssr: 
 const PositionCard = dynamic(() => import("@/components/invest/PositionCard"), { ssr: false });
 
 // Codes that disable the Fund button outright (amount edits cannot fix them).
-const BLOCKING_CODES = new Set([CODES.PAUSED, CODES.LEGAL_HOLD, CODES.DEADLINE_PASSED, CODES.NOT_OPEN]);
+const BLOCKING_CODES = new Set([CODES.PAUSED, CODES.LEGAL_HOLD, CODES.EXPIRED, CODES.DEADLINE_PASSED, CODES.NOT_OPEN]);
 
 // Merge a background revalidation result. An offline fallback never replaces
 // server-rendered data with demo data; it only flags the page as offline.
@@ -488,6 +488,16 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const remaining = inv.onChain ? onChainRemaining(inv) : offChainRemaining(inv);
   const fundingBusy = inv.onChain ? chain.busy || chain.connecting : busy;
   const isCancelled = inv.status === "cancelled";
+  const isExpired = Boolean(
+    inv.onChain && (rules.data?.expired === true || inv.fundingExpired === true || inv.expired === true),
+  );
+  const timelineEscrow =
+    inv.onChain && rules.data
+      ? {
+          funding_deadline: rules.data.fundingDeadline ?? undefined,
+          is_funding_expired: rules.data.expired === true,
+        }
+      : null;
   const risk = scoreInvoice(inv, undefined, medians);
 
   async function refreshOnChainInvoice() {
@@ -541,6 +551,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
               <div>
                 <span className="k">{t("invoice.dueDate")}</span>
                 <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                  {formatDate(inv.dueDate)} <DueStatusBadge invoice={inv} expired={isExpired} />
                   {formatDate(inv.dueDate, locale)} <DueStatusBadge invoice={inv} />
                 </span>
               </div>
@@ -576,7 +587,11 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 </button>
               </div>
             )}
-            {inv.status === "open" ? (
+            {inv.status === "open" && isExpired ? (
+              <div className="notice notice-warn" role="status" style={{ marginTop: 12 }} data-testid="funding-expired-notice">
+                {t("invoice.expired.explanation")}
+              </div>
+            ) : inv.status === "open" ? (
               <form className="form" onSubmit={onFund} style={{ marginTop: 12 }}>
                 {noEscrow && (
                   <div className="notice notice-warn" role="alert" style={{ marginBottom: 10 }}>
@@ -727,6 +742,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
               <ExitPanel
                 investorAddress={investorAddress}
                 invoiceStatus={inv.status}
+                expired={isExpired}
                 onContribRefresh={onContribRefresh}
               />
             )}
@@ -758,6 +774,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
           </div>
         )}
         <div style={{ marginTop: 24 }}>
+          <LifecycleTimeline invoice={inv} escrow={timelineEscrow} />
           <LifecycleTimeline
             invoice={inv}
             escrow={

@@ -22,8 +22,21 @@ export function dueStatusLabelKey(status) {
  * due date is missing. The state is conveyed by text and an icon, with color
  * as a secondary cue only.
  */
+export default function DueStatusBadge({ invoice, nowMs, expired = false }) {
 export default function DueStatusBadge({ invoice, nowMs = undefined }) {
   const t = useT();
+  const isOpen = String(invoice?.status ?? "").toLowerCase() === "open";
+  const isExpired =
+    isOpen &&
+    (expired || (Boolean(invoice?.onChain) && (invoice?.fundingExpired === true || invoice?.expired === true)));
+  if (isExpired) {
+    return (
+      <span className="badge badge-overdue" data-due-status="expired">
+        <span className="badge-icon" aria-hidden="true">⏱</span>
+        {t("invoice.dueStatus.expired")}
+      </span>
+    );
+  }
   const status = dueStatus(invoice, nowMs);
   if (!status || status.kind === "closed") return null;
   const meta = META[status.kind];

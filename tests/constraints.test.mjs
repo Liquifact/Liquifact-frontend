@@ -16,6 +16,7 @@ const base = {
   maxPerInvestorCap: 400n * XLM,
   remainingCapacity: 700n * XLM,
   fundingDeadline: NOW + 3 * 86400,
+  expired: false,
   paused: false,
   legalHold: false,
   status: 0,
@@ -53,6 +54,7 @@ test("ABOVE_CAPACITY above remaining; ok exactly at remaining", () => {
 test("PAUSED, LEGAL_HOLD, DEADLINE_PASSED, NOT_OPEN block regardless of amount", () => {
   assert.equal(validateContribution(1n, { ...base, paused: true }, { nowSeconds: NOW }).code, CODES.PAUSED);
   assert.equal(validateContribution(1n, { ...base, legalHold: true }, { nowSeconds: NOW }).code, CODES.LEGAL_HOLD);
+  assert.equal(validateContribution(1n, { ...base, expired: true }, { nowSeconds: NOW }).code, CODES.EXPIRED);
   assert.equal(
     validateContribution(1n, { ...base, fundingDeadline: NOW - 1 }, { nowSeconds: NOW }).code,
     CODES.DEADLINE_PASSED
@@ -70,6 +72,8 @@ test("deterministic order: status blockers beat amount violations", () => {
   assert.equal(validateContribution(1n, c, { nowSeconds: NOW }).code, CODES.PAUSED);
   const c2 = { ...base, legalHold: true, fundingDeadline: NOW - 5 };
   assert.equal(validateContribution(1n, c2, { nowSeconds: NOW }).code, CODES.LEGAL_HOLD);
+  const cExpired = { ...base, expired: true, fundingDeadline: NOW - 5, status: 2 };
+  assert.equal(validateContribution(1n, cExpired, { nowSeconds: NOW }).code, CODES.EXPIRED);
   const c3 = { ...base, status: 2, minContributionFloor: 1000n * XLM };
   assert.equal(validateContribution(1n, c3, { nowSeconds: NOW }).code, CODES.NOT_OPEN);
 });
@@ -77,7 +81,7 @@ test("deterministic order: status blockers beat amount violations", () => {
 test("unknown (null) fields never fail a check", () => {
   const c = {
     minContributionFloor: null, maxPerInvestorCap: null, remainingCapacity: null,
-    fundingDeadline: null, paused: null, legalHold: null, status: null, contribution: null,
+    fundingDeadline: null, expired: null, paused: null, legalHold: null, status: null, contribution: null,
   };
   assert.equal(validateContribution(1n, c, { nowSeconds: NOW }).ok, true);
 });
@@ -108,6 +112,7 @@ test("loadConstraints maps getters and decodes the summary", async () => {
     get_remaining_funding_capacity: 700n * XLM,
     get_funding_deadline: null,
     get_funding_deadline_extensions: { count: 2, original_deadline: 1_700_000_000 },
+    is_funding_expired: false,
     get_contribution: 5n * XLM,
   };
   const calls = [];
@@ -121,6 +126,7 @@ test("loadConstraints maps getters and decodes the summary", async () => {
   assert.equal(c.remainingCapacity, 700n * XLM);
   assert.equal(c.fundingDeadline, null);
   assert.deepEqual(c.fundingDeadlineExtensions, { count: 2, originalDeadline: 1_700_000_000 });
+  assert.equal(c.expired, false);
   assert.equal(c.paused, false);
   assert.equal(c.legalHold, false);
   assert.equal(c.status, 0);
@@ -258,4 +264,21 @@ test("pure helpers are importable from validate.js without SDK", async () => {
   assert.equal(typeof maxFillAmount, "function");
   assert.equal(typeof remainingCapRoom, "function");
   assert.ok(CODES.PAUSED && CODES.NOT_OPEN && CODES.BELOW_FLOOR);
+});
+
+test("loadConstraints exposes expired: true when is_funding_expired returns true and null on failure", async () => {
+  const cTrue = await loadConstraints({
+    call: async ({ method }) => (method === "is_funding_expired" ? true : null),
+  });
+  assert.equal(cTrue.expired, true);
+  assert.equal(validateContribution(10n * XLM, cTrue, { nowSeconds: NOW }).code, CODES.EXPIRED);
+
+  const cErr = await loadConstraints({
+    call: async ({ method }) => {
+      if (method === "is_funding_expired") throw new Error("unknown entrypoint");
+      return null;
+    },
+  });
+  assert.equal(cErr.expired, null);
+  assert.equal(validateContribution(10n * XLM, cErr, { nowSeconds: NOW }).ok, true);
 });

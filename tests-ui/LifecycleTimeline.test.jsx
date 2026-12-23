@@ -309,6 +309,20 @@ describe("LifecycleTimeline — step content", () => {
     const settledStep = screen.getByTestId("timeline-step-settled");
     expect(settledStep).toHaveAttribute("data-state", "current");
   });
+
+  it("renders an expired step in place of funded when escrow is_funding_expired is true", () => {
+    const pastDeadlineMs = NOW_MS - 2 * 86400_000;
+    renderTimeline(
+      { status: "Open", dueDate: FUTURE_DUE },
+      { funding_deadline: Math.floor(pastDeadlineMs / 1000), is_funding_expired: true }
+    );
+
+    const expiredStep = screen.getByTestId("timeline-step-expired");
+    expect(expiredStep).toBeInTheDocument();
+    expect(expiredStep).toHaveAttribute("data-state", "terminal");
+    expect(screen.getByTestId("expired-badge")).toHaveTextContent(/expired/i);
+    expect(screen.queryByTestId("timeline-step-funded")).not.toBeInTheDocument();
+  });
 });
 
 // ─── funding deadline extensions ─────────────────────────────────────────────
