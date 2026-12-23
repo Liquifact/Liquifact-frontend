@@ -193,6 +193,8 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
   const [collateral, setCollateral] = useState({ loading: false, data: undefined });
   const [tiers, setTiers] = useState([]);
   const [selectedTierLockSecs, setSelectedTierLockSecs] = useState(0);
+  const [tiers, setTiers] = useState([]);
+  const [selectedTierLockSecs, setSelectedTierLockSecs] = useState(0);
   const { follow, unfollow, isFollowing } = useNotifications();
   const [walletAddress, setWalletAddress] = useState(null);
   const [positionNonce, setPositionNonce] = useState(0);
@@ -361,6 +363,23 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
     // contractId derives from inv; re-run only when inv.onChain flips or contractId changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inv?.onChain, contractId]);
+
+  // Load yield tiers once per page view (on-chain only); silently ignore failures.
+  useEffect(() => {
+    if (!inv?.onChain) return undefined;
+    let alive = true;
+    loadYieldTiers({})
+      .then((data) => {
+        if (alive) {
+          setTiers(data);
+          setSelectedTierLockSecs(0);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [inv?.onChain]);
 
   // Load yield tiers once per page view (on-chain only); silently ignore failures.
   useEffect(() => {
@@ -823,6 +842,7 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 yieldBps={inv.yieldBps}
                 fees={fees.data}
                 feeError={fees.error}
+                commitmentLockSecs={chain.review.commitmentLockSecs}
                 commitmentLockSecs={chain.review.commitmentLockSecs}
                 onConfirm={handleConfirmReview}
                 onCancel={chain.cancel}
