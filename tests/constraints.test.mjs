@@ -140,6 +140,58 @@ test("loadConstraints without an investor skips get_contribution", async () => {
   assert.ok(!calls.includes("get_contribution"));
 });
 
+test("loadConstraints reads timing getters only for paused and legally held escrows", async () => {
+  const calls = [];
+  const call = async ({ method }) => {
+    calls.push(method);
+    if (method === "get_escrow_summary") {
+      return { escrow: { status: 0 }, paused: true, legal_hold: true };
+    }
+    if (method === "get_pause_remaining_secs") return 120;
+    if (method === "get_legal_hold_clearable_at") return NOW + 3600;
+    return null;
+  };
+  const c = await loadConstraints({ call });
+  assert.equal(c.pauseRemainingSecs, 120);
+  assert.equal(c.legalHoldClearableAt, NOW + 3600);
+  assert.ok(calls.includes("get_pause_remaining_secs"));
+  assert.ok(calls.includes("get_legal_hold_clearable_at"));
+
+  const inactiveCalls = [];
+  const inactive = await loadConstraints({
+    call: async ({ method }) => {
+      inactiveCalls.push(method);
+      if (method === "get_escrow_summary") {
+        return { escrow: { status: 0 }, paused: false, legal_hold: false };
+      }
+      return null;
+    },
+  });
+  assert.equal(inactive.pauseRemainingSecs, null);
+  assert.equal(inactive.legalHoldClearableAt, null);
+  assert.ok(!inactiveCalls.includes("get_pause_remaining_secs"));
+  assert.ok(!inactiveCalls.includes("get_legal_hold_clearable_at"));
+});
+
+test("loadConstraints leaves timing fields null when their getters fail", async () => {
+  const call = async ({ method }) => {
+    if (method === "get_escrow_summary") {
+      return { escrow: { status: 0 }, paused: true, legal_hold: true };
+    }
+    if (method === "get_pause_remaining_secs" || method === "get_legal_hold_clearable_at") {
+      throw new Error("HostError: unknown entrypoint");
+    }
+    return null;
+  };
+  const c = await loadConstraints({ call });
+  assert.equal(c.pauseRemainingSecs, null);
+  assert.equal(c.legalHoldClearableAt, null);
+  assert.deepEqual(c.errors.map(({ method }) => method), [
+    "get_pause_remaining_secs",
+    "get_legal_hold_clearable_at",
+  ]);
+});
+
 test("loadConstraints with one failing getter returns a partial result with errors", async () => {
   const call = async ({ method }) => {
     if (method === "get_remaining_funding_capacity") throw new Error("HostError: unknown entrypoint");
