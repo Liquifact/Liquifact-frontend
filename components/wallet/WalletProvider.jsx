@@ -1,16 +1,14 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import {
-  isSignatureCancelled,
-  SignatureCancelled,
-  validateWalletAdapter,
-} from "@/lib/stellar/wallet/adapter.js";
+import { validateWalletAdapter } from "@/lib/stellar/wallet/adapter.js";
+import { normalizeAdapterCancellation } from "@/lib/stellar/wallet/signer.js";
 import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
+import { xbullAdapter } from "@/lib/stellar/wallet/xbull-adapter.js";
 import WalletPicker from "./WalletPicker.jsx";
 
 export const LAST_WALLET_STORAGE_KEY = "liquifact-last-wallet-id";
-export const DEFAULT_ADAPTERS = Object.freeze([freighterAdapter]);
+export const DEFAULT_ADAPTERS = Object.freeze([freighterAdapter, xbullAdapter]);
 
 export const WalletContext = createContext(null);
 
@@ -72,6 +70,11 @@ function normalizeSignedResult(result, fallbackAddress) {
 /**
  * Provides multi-wallet adapter state, persisted last-wallet selection,
  * transaction signing, and an accessible WalletPicker dialog.
+ * @param {object} props
+ * @param {any} props.children
+ * @param {readonly import("@/lib/types").WalletAdapter[]} [props.adapters]
+ * @param {string} [props.storageKey]
+ * @param {boolean} [props.renderPicker]
  */
 export function WalletProvider({
   children,
@@ -195,10 +198,8 @@ export function WalletProvider({
         setPickerOpen(false);
         return nextAddress;
       } catch (err) {
-        if (isSignatureCancelled(err)) {
-          const cancelled = err instanceof SignatureCancelled ? err : new SignatureCancelled(err?.message);
-          throw cancelled;
-        }
+        const cancelled = normalizeAdapterCancellation(err);
+        if (cancelled) throw cancelled;
         const message = err?.message || `Failed to connect ${target.name}.`;
         setError(message);
         throw err;
@@ -252,9 +253,8 @@ export function WalletProvider({
         });
         return normalizeSignedResult(result, signer);
       } catch (err) {
-        if (isSignatureCancelled(err)) {
-          throw err instanceof SignatureCancelled ? err : new SignatureCancelled(err?.message);
-        }
+        const cancelled = normalizeAdapterCancellation(err);
+        if (cancelled) throw cancelled;
         throw err;
       }
     },

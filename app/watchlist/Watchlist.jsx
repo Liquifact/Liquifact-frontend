@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { listInvoices } from "@/lib/api";
 import { buildWatchlist } from "@/lib/watchlist";
 import { bpsToPercent, formatAmount, formatDate } from "@/lib/format";
-import { useT } from "@/lib/i18n/I18nProvider";
+import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { useNotifications } from "@/components/NotificationsProvider";
 import StatusBadge from "@/components/StatusBadge";
 import FundingProgress from "@/components/FundingProgress";
@@ -24,6 +24,7 @@ function deltaTone(delta) {
 
 export default function Watchlist() {
   const t = useT();
+  const locale = useLocale();
   const { followedIds, snapshot, unfollow } = useNotifications();
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -148,15 +149,15 @@ export default function Watchlist() {
                       <div className="meta-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
                         <div>
                           <div className="muted" style={{ fontSize: "0.75rem" }}>{t("invoice.faceValue")}</div>
-                          <div style={{ fontWeight: 600 }}>{formatAmount(inv.amount, inv.currency)}</div>
+                          <div style={{ fontWeight: 600 }}>{formatAmount(inv.amount, inv.currency, locale)}</div>
                         </div>
                         <div>
                           <div className="muted" style={{ fontSize: "0.75rem" }}>{t("invoice.yield")}</div>
-                          <div style={{ fontWeight: 600 }}>{bpsToPercent(inv.yieldBps)}</div>
+                          <div style={{ fontWeight: 600 }}>{bpsToPercent(inv.yieldBps, locale)}</div>
                         </div>
                         <div>
                           <div className="muted" style={{ fontSize: "0.75rem" }}>{t("invoice.due")}</div>
-                          <div style={{ fontWeight: 600 }}>{formatDate(inv.dueDate)}</div>
+                          <div style={{ fontWeight: 600 }}>{formatDate(inv.dueDate, locale)}</div>
                         </div>
                       </div>
 

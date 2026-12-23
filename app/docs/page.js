@@ -1,7 +1,9 @@
 import { Fragment } from "react";
 import Link from "next/link";
-import ContractCard from "@/components/ContractCard";
+import ContractCard, { getContractCardLabels } from "@/components/ContractCard";
 import { API_DOCS_URL, API_URL, CONTRACT_ID, EXPLORER_URL, NETWORK, REPOS } from "@/lib/config";
+import { getDictionary, t } from "@/lib/i18n";
+import { getLocale } from "@/lib/i18n/server";
 import { getDictionary, t } from "@/lib/i18n";
 import { rich } from "@/lib/i18n/rich";
 import { getLocale } from "@/lib/i18n/server";
@@ -61,6 +63,13 @@ export default async function DocsPage() {
   const dict = getDictionary(await getLocale());
   const tr = (key, vars) => t(dict, key, vars);
 
+export default async function DocsPage() {
+  const locale = await getLocale();
+  const dict = getDictionary(locale);
+  const contractLabels = getContractCardLabels(
+    (key, vars) => t(dict, key, { locale, ...vars }),
+    NETWORK,
+  );
   return (
     <section className="section">
       <div className="container docs-layout">
@@ -241,7 +250,7 @@ curl -X POST ${API_URL}/api/invoices \\
                 contractLink: <a href={EXPLORER_URL}><code>{CONTRACT_ID}</code></a>,
               })}
             </p>
-            <ContractCard contractId={CONTRACT_ID} network={NETWORK} />
+            <ContractCard contractId={CONTRACT_ID} network={NETWORK} labels={contractLabels} />
             <div className="table-wrap" style={{ marginTop: 20 }}>
               <table className="table">
                 <thead>

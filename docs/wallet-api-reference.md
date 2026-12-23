@@ -11,6 +11,7 @@ and accessible wallet picker dialog.
   - [SignatureCancelled & isSignatureCancelled](#signaturecancelled--issignaturecancelled)
   - [validateWalletAdapter & createWalletAdapter](#validatewalletadapter--createwalletadapter)
 - [Freighter adapter](#freighter-adapter)
+- [Adapter signer helper](#adapter-signer-helper)
 - [WalletProvider](#walletprovider)
   - [localStorage persistence](#localstorage-persistence)
 - [useWallet & useOptionalWallet hooks](#usewallet--useoptionalwallet-hooks)
@@ -101,6 +102,30 @@ Exports:
 | `getAddress()`    | `getWalletAddress()`, falling back to `getPublicKey()` |
 | `getNetwork()`    | `getNetworkName()` |
 | `signTransaction` | `signWithFreighter(xdr, options)` (normalizing cancellations to `SignatureCancelled`) |
+
+---
+
+## Adapter signer helper
+
+**File:** `lib/stellar/wallet/signer.js`
+
+`createAdapterSigner(adapter, { address })` turns a `WalletAdapter` into the
+`(xdr, passphrase) => Promise<string>` signer expected by `rpc.js`,
+`trustline.js`, and `soroban.js`. It calls `adapter.signTransaction` with
+`{ networkPassphrase, address }`, normalizes both string and
+`{ signedTxXdr, signerAddress }` (or `signedXdr`) results to a signed XDR
+string, and rejects a `signerAddress` that does not match the expected
+connected account. Cancellations are normalized to the adapter
+`SignatureCancelled` error so every flow shows the neutral
+"Signature cancelled" copy.
+
+Helpers also include `normalizeAdapterSignedResult`,
+`normalizeAdapterCancellation`, and `selectWalletAdapter(walletContext)` for
+resolving the active adapter from `WalletProvider` state.
+
+`components/invest/ExitPanel.jsx`, `components/wallet/BalanceHint.jsx`, and
+`components/sme/SmeActionsCard.jsx` build their signer from the active adapter
+in wallet context and pass it into the transaction helpers.
 
 ---
 
@@ -255,6 +280,7 @@ registered `WalletAdapter` instances with live status (`Connected`, `Last used`,
 ## Integration with `useOnChainFund` & `InvoiceDetail`
 
 - `lib/hooks/useOnChainFund.js` reads `address`, `connecting`, `connect`, `getNetwork`, `signTransaction`, `openPicker`, and `adapter` from `useWallet()` instead of importing `lib/stellar/freighter.js` directly.
+- `ExitPanel`, `BalanceHint`, and `SmeActionsCard` resolve the active adapter from wallet context and sign refund/unfund, trustline, and SME actions through `createAdapterSigner`.
 - `SignatureCancelled` errors are detected via `isSignatureCancelled(error)` so user rejections remain neutral (`kind: "neutral"`, `message: "Signature cancelled"`).
 - `app/marketplace/[id]/InvoiceDetail.jsx` uses `useWallet()` for passive address detection, on-chain escrow refresh, and wallet connection (opening `WalletPicker` when multiple adapters are registered).
 
