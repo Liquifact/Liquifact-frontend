@@ -15,6 +15,7 @@ import {
 import { LOCAL_DATA_CHANGED_EVENT } from "@/lib/localData";
 import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter.js";
 import { readContributionFor, readIsRefundedFor } from "@/lib/stellar/rpc";
+import { loadClaimState, deriveClaimUi } from "@/lib/escrow/claim";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
 import { useOptionalWallet } from "@/components/wallet/WalletProvider";
 import StatusBadge from "@/components/StatusBadge";
@@ -26,16 +27,22 @@ import StatusBadge from "@/components/StatusBadge";
  */
 async function readPosition(invoice, address, { resolveEscrow, readContribution, readRefunded }) {
   const escrow = resolveEscrow(invoice);
-  if (!escrow?.contractId) return { contribution: null, refunded: false };
+  if (!escrow?.contractId) return { contribution: null, refunded: false, claim: null };
   try {
     const contribution = await readContribution(escrow.contractId, address);
     let refunded = false;
     if (invoice.status === "cancelled" && contribution > 0n) {
       refunded = await readRefunded(escrow.contractId, address);
     }
-    return { contribution, refunded };
+    // Claim state is only meaningful for settled/withdrawn positions with capital at stake.
+    let claim = null;
+    if ((invoice.status === "settled" || invoice.status === "withdrawn") && contribution > 0n) {
+      const claimState = await loadClaimState({ contractId: escrow.contractId, investor: address });
+      claim = deriveClaimUi(claimState).mode; // "claim" | "locked" | "claimed" | "none"
+    }
+    return { contribution, refunded, claim };
   } catch (error) {
-    return { contribution: error instanceof Error ? error : new Error(String(error)), refunded: false };
+    return { contribution: error instanceof Error ? error : new Error(String(error)), refunded: false, claim: null };
   }
 }
 
@@ -60,7 +67,6 @@ export default function Portfolio({
   const hasWallet = Boolean(wallet);
   const walletAddress = wallet?.address ?? null;
 
-  const wallet = useOptionalWallet();
   const resolvedGetAddress = getAddress ?? wallet?.getAddress ?? freighterAdapter.getAddress;
   const [address, setAddress] = useState(undefined); // undefined = checking, null = not connected
   const [book, setBook] = useState([]);
@@ -175,12 +181,13 @@ export default function Portfolio({
         if (!active) return;
         const nextReadings = {};
         for (const entry of trackedEntries) {
-          nextReadings[entry.address] = { contributions: {}, refunded: {} };
+          nextReadings[entry.address] = { contributions: {}, refunded: {}, claims: {} };
         }
         pairs.forEach(([addr, inv], i) => {
           if (!inv?.id || !nextReadings[addr]) return;
           nextReadings[addr].contributions[inv.id] = results[i].contribution;
           nextReadings[addr].refunded[inv.id] = results[i].refunded;
+          nextReadings[addr].claims[inv.id] = results[i].claim;
         });
         setInvoices(list);
         setReadings(nextReadings);
@@ -344,6 +351,7 @@ export default function Portfolio({
                 <th scope="col">{t("portfolio.table.status")}</th>
                 <th scope="col">{t("portfolio.table.contributed")}</th>
                 <th scope="col">{t("portfolio.table.exit")}</th>
+                <th scope="col">{t("portfolio.table.claim")}</th>
                 <th scope="col"><span className="sr-only">{t("portfolio.table.actions")}</span></th>
               </tr>
             </thead>
@@ -367,6 +375,15 @@ export default function Portfolio({
                     )}
                   </td>
                   <td>{row.error ? "—" : t(`portfolio.exit.${row.exitStatus}`)}</td>
+                  <td className="mono">
+                    {row.error ? (
+                      <span role="status" className="muted">{t("portfolio.rowError")}</span>
+                    ) : row.exitStatus === "settled" && row.claimStatus !== "none" ? (
+                      <span className="muted">{t(`portfolio.claim.${row.claimStatus}`)}</span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   <td>
                     <Link href={`/marketplace/${encodeURIComponent(row.id)}`} aria-label={t("portfolio.viewInvoiceAria", { id: row.id })}>
                       {t("portfolio.viewInvoice")}

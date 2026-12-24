@@ -143,6 +143,9 @@ function offChainRemaining(inv) {
 // ExitPanel uses @stellar/stellar-sdk and the Freighter browser API — SSR-unsafe.
 // Lazy-load so the Soroban SDK never runs on the server.
 const ExitPanel = dynamic(() => import("@/components/invest/ExitPanel"), { ssr: false });
+// ClaimPanel uses @stellar/stellar-sdk and the Freighter browser API — SSR-unsafe.
+// Lazy-load so the Soroban SDK never runs on the server.
+const ClaimPanel = dynamic(() => import("@/components/invest/ClaimPanel"), { ssr: false });
 // PositionCard reads the Soroban contract via lib/escrow/position.js — SSR-unsafe,
 // so it is lazy-loaded like ExitPanel.
 const PositionCard = dynamic(() => import("@/components/invest/PositionCard"), { ssr: false });
@@ -871,6 +874,18 @@ export default function InvoiceDetail({ id, initialInvoice = null, loadConstrain
                 onContribRefresh={onContribRefresh}
               />
             )}
+
+            {/* ── Investor payout-claim panel (settled on-chain invoices only) ── */}
+            {inv.onChain &&
+              investorAddress &&
+              contractId &&
+              (inv.status === "settled" || inv.status === "withdrawn") && (
+                <ClaimPanel
+                  contractId={contractId}
+                  investorAddress={investorAddress}
+                  onClaimRefresh={onContribRefresh}
+                />
+              )}
 
             {/* Prompt to connect wallet if not connected and invoice is on-chain */}
             {inv.onChain && !investorAddress && (
