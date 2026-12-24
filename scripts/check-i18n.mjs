@@ -41,7 +41,8 @@ export function checkDictionaries(dictionaries = supportedDictionaries(), refere
 }
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-for (const item of missingUsedKeys(collectUsedKeys(sourceFiles(root)), en)) {
+let failed = false;
+for (const item of missingUsedKeys(collectUsedKeys(sourceFiles(root)), getDictionary(DEFAULT_LOCALE))) {
   failed = true;
   console.error(`[check-i18n] ${item.file}:${item.line}: missing English ${item.prefix ? "key prefix" : "key"} "${item.key}"`);
 }
