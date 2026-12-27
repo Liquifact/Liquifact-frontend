@@ -4,12 +4,21 @@ import {
   Account,
   Keypair,
   SorobanDataBuilder,
+  StrKey,
   TransactionBuilder,
   rpc as SorobanRpc,
   xdr,
 } from "@stellar/stellar-sdk";
-import { calculateNetWithdrawal, deriveSmeActions } from "../lib/smeActions.js";
-import { submitSmeAction } from "../lib/stellar/soroban.js";
+import {
+  calculateNetWithdrawal,
+  deriveSmeActions,
+  validateRepayAmount,
+} from "../lib/smeActions.js";
+import {
+  readSmeEscrow,
+  submitRepay,
+  submitSmeAction,
+} from "../lib/stellar/soroban.js";
 import { SignatureCancelled } from "../lib/stellar/wallet/adapter.js";
 import { createAdapterSigner } from "../lib/stellar/wallet/signer.js";
 
@@ -119,7 +128,7 @@ function makeSmeServer({ sendTransaction, getTransaction } = {}) {
     sendTransaction: async (tx) => {
       calls.sentTx = tx;
       if (sendTransaction) return sendTransaction(tx);
-      return { status: "PENDING", hash: tx.hash().toString("hex") };
+      return { status: "PENDING", hash: Buffer.from(tx.hash()).toString("hex") };
     },
     getTransaction: async (hash) => {
       calls.polls++;
@@ -216,4 +225,155 @@ test("submitSmeAction normalizes adapter cancellations to neutral SignatureCance
   );
   assert.equal(calls.sentTx, null);
   assert.equal(calls.polls, 0);
+});
+
+test("readSmeEscrow returns repaid, owed and shortfall as BigInt when getters succeed", async () => {
+  const result = await readSmeEscrow({
+    contractId: "CDQCKR2YU6IVQ4GYPBMXBPZ4FGFQB5H25AI7ZSETHS2CZ5ZRCWQDSO6P",
+    call: async ({ method }) => {
+      if (method === "get_escrow") return { sme_address: smeAddress, status: 1, funded_amount: 1_000_000_000n };
+      if (method === "get_settlement_readiness") return { ...readiness };
+      if (method === "get_protocol_fee_bps") return 100;
+      if (method === "get_repayment_status") return { repaid: 250_000_000n, owed: "750000000" };
+      if (method === "get_settlement_shortfall") return 0;
+      throw new Error(`Unexpected method ${method}`);
+    },
+  });
+
+  assert.equal(typeof result.repaid, "bigint");
+  assert.equal(typeof result.owed, "bigint");
+  assert.equal(typeof result.shortfall, "bigint");
+  assert.equal(result.repaid, 250_000_000n);
+  assert.equal(result.owed, 750_000_000n);
+  assert.equal(result.shortfall, 0n);
+});
+
+test("readSmeEscrow keeps failed repayment and shortfall getters non-fatal and returns null", async () => {
+  const result = await readSmeEscrow({
+    contractId: "CDQCKR2YU6IVQ4GYPBMXBPZ4FGFQB5H25AI7ZSETHS2CZ5ZRCWQDSO6P",
+    call: async ({ method }) => {
+      if (method === "get_escrow") return { sme_address: smeAddress, status: 1 };
+      if (method === "get_settlement_readiness") return { ...readiness };
+      if (method === "get_protocol_fee_bps") return 100;
+      if (method === "get_repayment_status") throw new Error("missing method");
+      if (method === "get_settlement_shortfall") throw new Error("rpc timeout");
+      return null;
+    },
+  });
+
+  assert.equal(result.escrow.status, 1);
+  assert.equal(result.protocolFeeBps, 100);
+  assert.equal(result.repaid, null);
+  assert.equal(result.owed, null);
+  assert.equal(result.shortfall, null);
+});
+
+test("deriveSmeActions handles repay state and settle shortfall reason", () => {
+  const short = deriveSmeActions({
+    escrow: { sme_address: SME, status: 1 },
+    readiness: { ...readiness, ready_now: false },
+    connected: SME,
+    owed: 500_000_000n,
+    shortfall: 200_000_000n,
+  });
+  assert.equal(short.repay.enabled, true);
+  assert.equal(short.repay.reasonCode, null);
+  assert.equal(short.settle.enabled, false);
+  assert.equal(short.settle.reasonCode, "shortfall");
+  assert.deepEqual(short.settle.reasonCodes, ["shortfall"]);
+  assert.equal(short.settle.reason, "Settlement pool has a shortfall.");
+
+  const zeroShortfall = deriveSmeActions({
+    escrow: { sme_address: SME, status: 1 },
+    readiness: { ...readiness, ready_now: true },
+    connected: SME,
+    owed: 0n,
+    shortfall: 0n,
+  });
+  assert.equal(zeroShortfall.settle.enabled, true);
+  assert.deepEqual(zeroShortfall.settle.reasonCodes, []);
+  assert.equal(zeroShortfall.repay.enabled, false);
+  assert.equal(zeroShortfall.repay.reasonCode, "nothingOwed");
+  assert.equal(zeroShortfall.repay.reason, "Nothing is owed on this escrow.");
+
+  const nonSme = deriveSmeActions({
+    escrow: { sme_address: SME, status: 1 },
+    readiness,
+    connected: other,
+    owed: 500_000_000n,
+    shortfall: 0n,
+  });
+  assert.equal(nonSme.repay.enabled, false);
+  assert.equal(nonSme.repay.reasonCode, "notSme");
+});
+
+test("validateRepayAmount rejects >7 decimals, non-positive amounts, and amounts above owed", () => {
+  assert.deepEqual(validateRepayAmount("12.3456789", 200_000_000n), {
+    ok: true,
+    stroops: 123_456_789n,
+  });
+  assert.equal(validateRepayAmount("1.12345678", 200_000_000n).errorCode, "tooManyDecimals");
+  assert.equal(validateRepayAmount("25", 200_000_000n).errorCode, "exceedsOwed");
+  assert.equal(validateRepayAmount("0", 200_000_000n).errorCode, "nonPositive");
+  assert.equal(validateRepayAmount("", 200_000_000n).errorCode, "empty");
+});
+
+test("submitRepay builds a repay call with SME address and i128 amount", async () => {
+  const { calls, server } = makeSmeServer();
+  const adapter = makeFakeAdapter(async (xdrValue, options) => {
+    const tx = TransactionBuilder.fromXDR(xdrValue, options.networkPassphrase);
+    tx.sign(smeKey);
+    return { signedTxXdr: tx.toXDR(), signerAddress: smeAddress };
+  });
+
+  const result = await submitRepay({
+    contractId: "CDQCKR2YU6IVQ4GYPBMXBPZ4FGFQB5H25AI7ZSETHS2CZ5ZRCWQDSO6P",
+    source: smeAddress,
+    amountStroops: 250_000_000n,
+    owedStroops: 500_000_000n,
+    networkName: "testnet",
+    server,
+    sign: createAdapterSigner(adapter, { address: smeAddress }),
+    getNetwork: async () => "testnet",
+    pollIntervalMs: 5,
+    pollTimeoutMs: 200,
+  });
+
+  assert.equal(result.status, "confirmed");
+  assert.ok(calls.sentTx);
+  const op = calls.sentTx.operations[0];
+  assert.equal(op.type, "invokeHostFunction");
+  assert.equal(op.func.type, "hostFunctionTypeInvokeContract");
+  const invokeArgs = op.func.invokeContract;
+  assert.equal(invokeArgs.functionName.toString(), "repay");
+  const args = invokeArgs.args;
+  assert.equal(args.length, 2);
+  assert.equal(args[0].type, "scvAddress");
+  assert.equal(StrKey.encodeEd25519PublicKey(args[0].address.accountId.ed25519.value), smeAddress);
+  assert.equal(args[1].type, "scvI128");
+  assert.equal(args[1].i128.hi, 0n);
+  assert.equal(args[1].i128.lo, 250_000_000n);
+});
+
+test("submitRepay rejects amounts above owedStroops before signing", async () => {
+  const { calls, server } = makeSmeServer();
+  let signCalled = false;
+  await assert.rejects(
+    submitRepay({
+      contractId: "CDQCKR2YU6IVQ4GYPBMXBPZ4FGFQB5H25AI7ZSETHS2CZ5ZRCWQDSO6P",
+      source: smeAddress,
+      amountStroops: 600_000_000n,
+      owedStroops: 500_000_000n,
+      networkName: "testnet",
+      server,
+      sign: async (xdrValue) => {
+        signCalled = true;
+        return xdrValue;
+      },
+      getNetwork: async () => "testnet",
+    }),
+    /exceeds the owed balance/i,
+  );
+  assert.equal(signCalled, false);
+  assert.equal(calls.sentTx, null);
 });
