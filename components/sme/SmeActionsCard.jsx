@@ -1,31 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useT } from "@/lib/i18n/I18nProvider";
-import { calculateNetWithdrawal, deriveSmeActions } from "@/lib/smeActions";
+import { calculateNetWithdrawal, deriveSmeActions, validateRepayAmount } from "@/lib/smeActions";
+import { formatStroops, stroopsToDisplay } from "@/lib/stellar/amount";
 import { explorerTxUrl } from "@/lib/stellar/index";
-import { readSmeEscrow, submitSmeAction } from "@/lib/stellar/soroban";
+import { readSmeEscrow, submitRepay, submitSmeAction } from "@/lib/stellar/soroban";
 import { isSignatureCancelled } from "@/lib/stellar/wallet/adapter";
 import { freighterAdapter } from "@/lib/stellar/wallet/freighter-adapter";
 import { createAdapterSigner, selectWalletAdapter } from "@/lib/stellar/wallet/signer";
 import { useOptionalWallet } from "@/components/wallet/WalletProvider.jsx";
-
-const STROOPS_PER_TOKEN = 10_000_000n;
-
-function formatStroops(amount, currency, locale) {
-  const value = BigInt(amount);
-  const whole = value / STROOPS_PER_TOKEN;
-  const fraction = (value % STROOPS_PER_TOKEN)
-    .toString()
-    .padStart(7, "0")
-    .replace(/0+$/, "");
-  const formattedWhole = whole.toLocaleString(locale);
-  if (!fraction) return `${formattedWhole} ${currency}`;
-  const decimalSeparator = new Intl.NumberFormat(locale)
-    .formatToParts(1.1)
-    .find((part) => part.type === "decimal")?.value || ".";
-  return `${formattedWhole}${decimalSeparator}${fraction} ${currency}`;
-}
 
 /**
  * @param {object} props
@@ -40,13 +24,17 @@ export default function SmeActionsCard({
 }) {
   const locale = useLocale();
   const t = useT();
-  const [wallet, setWallet] = useState(null);
-  const [snapshot, setSnapshot] = useState(null);
-  const [loadError, setLoadError] = useState(null);
-  const [selectedAction, setSelectedAction] = useState(null);
+  const [wallet, setWallet] = useState(/** @type {string | null} */ (null));
+  const [snapshot, setSnapshot] = useState(/** @type {any} */ (null));
+  const [loadError, setLoadError] = useState(/** @type {string | null} */ (null));
+  const [selectedAction, setSelectedAction] = useState(/** @type {"withdraw" | "settle" | "repay" | null} */ (null));
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState(null);
-  const dialogRef = useRef(null);
+  const [message, setMessage] = useState(/** @type {{ kind: string, text: string, href?: string } | null} */ (null));
+  const [repayAmount, setRepayAmount] = useState("");
+  const [repayError, setRepayError] = useState(/** @type {string | null} */ (null));
+  const dialogRef = useRef(/** @type {HTMLDialogElement | null} */ (null));
+  const repayInputId = useId();
+  const repayErrorId = useId();
   const walletContext = useOptionalWallet();
   const activeAdapter = selectWalletAdapter(walletContext) || (walletContext ? null : freighterAdapter);
 
@@ -56,32 +44,50 @@ export default function SmeActionsCard({
     return walletContext.getAddress();
   }, [walletContext]);
 
-  const refresh = useCallback(async (source) => {
+  const loadEscrow = useCallback(async (source) => {
     const currentWallet = source || await resolveAddress();
-    if (!currentWallet) {
-      setWallet(null);
-      setSnapshot(null);
-      return;
-    }
-    setWallet(currentWallet);
+    if (!currentWallet) return { wallet: null, snapshot: null };
     // @ts-expect-error readSmeEscrow accepts source in its options at runtime
     const result = await readSmeEscrow({ contractId, source: currentWallet });
     const fundedAmount = result.escrow.funded_amount ?? result.escrow.fundedAmount ?? 0;
     result.netWithdrawal = calculateNetWithdrawal(fundedAmount, result.protocolFeeBps);
-    setSnapshot(result);
-    setLoadError(null);
+    return { wallet: currentWallet, snapshot: result };
   }, [contractId, resolveAddress]);
+
+  const applyEscrowState = useCallback(({ wallet: nextWallet, snapshot: nextSnapshot }) => {
+    setWallet(nextWallet);
+    setSnapshot(nextSnapshot);
+    if (
+      nextSnapshot?.shortfall !== undefined &&
+      nextSnapshot?.shortfall !== null &&
+      BigInt(nextSnapshot.shortfall) > 0n
+    ) {
+      setRepayAmount(stroopsToDisplay(nextSnapshot.shortfall));
+    } else {
+      setRepayAmount("");
+    }
+    setRepayError(null);
+    setLoadError(null);
+  }, []);
+
+  const refresh = useCallback(async (source) => {
+    applyEscrowState(await loadEscrow(source));
+  }, [applyEscrowState, loadEscrow]);
 
   useEffect(() => {
     let active = true;
-    refresh().catch((error) => {
-      if (active) setLoadError(error.message || "Could not load escrow readiness.");
+    loadEscrow().then(
+      (next) => {
+        if (active) applyEscrowState(next);
+      },
+      (error) => {
         if (active) setLoadError(error.message || t("sme.loadError"));
-    });
+      },
+    );
     return () => {
       active = false;
     };
-  }, [refresh, t]);
+  }, [applyEscrowState, loadEscrow, t]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -95,30 +101,63 @@ export default function SmeActionsCard({
         escrow: snapshot.escrow,
         readiness: snapshot.readiness,
         connected: wallet,
+        owed: snapshot.owed,
+        shortfall: snapshot.shortfall,
       })
     : null;
 
+  function handleRepayRequest() {
+    if (!actions?.repay?.enabled || pending) return;
+    const validation = validateRepayAmount(repayAmount, snapshot?.owed);
+    if (!validation.ok) {
+      setRepayError(t(`sme.repay.error.${validation.errorCode}`));
+      setMessage(null);
+      return;
+    }
+    setRepayError(null);
+    setMessage(null);
+    setSelectedAction("repay");
+  }
+
   async function confirmAction() {
     if (!selectedAction || pending) return;
+    let repayValidation = null;
+    if (selectedAction === "repay") {
+      repayValidation = validateRepayAmount(repayAmount, snapshot?.owed);
+      if (!repayValidation.ok) {
+        setRepayError(t(`sme.repay.error.${repayValidation.errorCode}`));
+        setSelectedAction(null);
+        if (dialogRef.current?.open) dialogRef.current.close();
+        return;
+      }
+    }
     setPending(true);
     setMessage(null);
     try {
-      const options = {
-      // @ts-expect-error submitSmeAction defaults server when omitted at runtime
-      const { hash, status } = await submitSmeAction({
-        contractId,
-        source: wallet,
-        method: selectedAction,
-      };
-      if (activeAdapter) {
-        options.sign = createAdapterSigner(activeAdapter, { address: wallet });
-        options.getNetwork = () => activeAdapter.getNetwork();
-      }
-      const { hash } = await submitSmeAction(options);
+      const signerOptions = activeAdapter
+        ? {
+            sign: createAdapterSigner(activeAdapter, { address: wallet }),
+            getNetwork: () => activeAdapter.getNetwork(),
+          }
+        : {};
+      const { hash, status } = selectedAction === "repay"
+        ? await submitRepay({
+            contractId,
+            source: wallet,
+            amountStroops: repayValidation.stroops,
+            owedStroops: snapshot?.owed,
+            ...signerOptions,
+          })
+        : await submitSmeAction({
+            contractId,
+            source: wallet,
+            method: selectedAction,
+            ...signerOptions,
+          });
       if (status === "pending") {
         setMessage({
           kind: "ok",
-          text: `Transaction submitted (${hash}) and is still pending confirmation.`,
+          text: t("sme.txPending", { hash }),
           href: explorerTxUrl(hash),
         });
         setSelectedAction(null);
@@ -141,7 +180,7 @@ export default function SmeActionsCard({
       }
     } catch (error) {
       if (isSignatureCancelled(error) || error?.userCancelled) {
-        setMessage({ kind: "neutral", text: "Signature cancelled" });
+        setMessage({ kind: "neutral", text: t("sme.signatureCancelled") });
         setSelectedAction(null);
         if (dialogRef.current?.open) dialogRef.current.close();
         return;
@@ -166,6 +205,39 @@ export default function SmeActionsCard({
   const settleReasons = (actions.settle.reasonCodes || []).map((code) =>
     t(`sme.settle.reason.${code}`),
   );
+  const repayReason = actions.repay?.reasonCode
+    ? t(`sme.repay.reason.${actions.repay.reasonCode}`)
+    : actions.repay?.reason;
+
+  const hasRepaid = snapshot?.repaid !== undefined && snapshot?.repaid !== null;
+  const hasOwed = snapshot?.owed !== undefined && snapshot?.owed !== null;
+  const hasShortfall = snapshot?.shortfall !== undefined && snapshot?.shortfall !== null;
+  const formattedRepaid = hasRepaid
+    ? formatStroops(snapshot.repaid, currency, locale)
+    : t("sme.repay.unavailable");
+  const formattedOwed = hasOwed
+    ? formatStroops(snapshot.owed, currency, locale)
+    : t("sme.repay.unavailable");
+  const formattedShortfall = hasShortfall
+    ? formatStroops(snapshot.shortfall, currency, locale)
+    : t("sme.repay.unavailable");
+
+  const confirmRepayValidation = selectedAction === "repay"
+    ? validateRepayAmount(repayAmount, snapshot?.owed)
+    : null;
+  const formattedConfirmRepayAmount = confirmRepayValidation?.ok
+    ? formatStroops(confirmRepayValidation.stroops, currency, locale)
+    : "";
+
+  let confirmTitle = t("sme.confirm.settleTitle");
+  let confirmBody = t("sme.confirm.settleBody");
+  if (selectedAction === "withdraw") {
+    confirmTitle = t("sme.confirm.withdrawTitle");
+    confirmBody = t("sme.confirm.withdrawBody");
+  } else if (selectedAction === "repay") {
+    confirmTitle = t("sme.confirm.repayTitle");
+    confirmBody = t("sme.confirm.repayBody", { amount: formattedConfirmRepayAmount });
+  }
 
   return (
     <section className="card sme-actions" aria-labelledby="sme-actions-title">
@@ -205,6 +277,63 @@ export default function SmeActionsCard({
             </button>
           </div>
           <div className="sme-action">
+            <h4>{t("sme.repay.heading")}</h4>
+            <dl className="sme-repay-stats">
+              <div>
+                <dt>{t("sme.repay.repaidLabel")}</dt>
+                <dd>{formattedRepaid}</dd>
+              </div>
+              <div>
+                <dt>{t("sme.repay.owedLabel")}</dt>
+                <dd>{formattedOwed}</dd>
+              </div>
+              <div>
+                <dt>{t("sme.repay.shortfallLabel")}</dt>
+                <dd>{formattedShortfall}</dd>
+              </div>
+            </dl>
+            {!actions.repay.enabled && repayReason && (
+              <p className="muted" role="status">{repayReason}</p>
+            )}
+            <form
+              className="sme-repay-form"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleRepayRequest();
+              }}
+            >
+              <div className="field">
+                <label htmlFor={repayInputId}>
+                  {t("sme.repay.amountLabel", { currency })}
+                </label>
+                <input
+                  id={repayInputId}
+                  type="text"
+                  inputMode="decimal"
+                  value={repayAmount}
+                  disabled={!actions.repay.enabled || pending}
+                  aria-invalid={repayError ? "true" : undefined}
+                  aria-describedby={repayError ? repayErrorId : undefined}
+                  onChange={(event) => {
+                    setRepayAmount(event.target.value);
+                    if (repayError) setRepayError(null);
+                  }}
+                />
+                {repayError && (
+                  <p id={repayErrorId} className="err" role="alert">{repayError}</p>
+                )}
+              </div>
+              <button
+                className="btn btn-primary"
+                type="submit"
+                disabled={!actions.repay.enabled || pending}
+              >
+                {t("sme.repay.button")}
+              </button>
+            </form>
+          </div>
+          <div className="sme-action">
             <h4>{t("sme.settle.heading")}</h4>
             {!actions.settle.enabled && settleReasons.length > 0 && (
               <ul className="sme-action-reasons">
@@ -234,7 +363,7 @@ export default function SmeActionsCard({
             <>
               {" "}
               <a href={message.href} target="_blank" rel="noreferrer">
-                View on Stellar Explorer
+                {t("sme.viewExplorer")}
               </a>
             </>
           )}
@@ -246,16 +375,8 @@ export default function SmeActionsCard({
         aria-labelledby="sme-confirm-title"
         onClose={() => setSelectedAction(null)}
       >
-        <h3 id="sme-confirm-title">
-          {selectedAction === "withdraw"
-            ? t("sme.confirm.withdrawTitle")
-            : t("sme.confirm.settleTitle")}
-        </h3>
-        {selectedAction === "withdraw" ? (
-          <p>{t("sme.confirm.withdrawBody")}</p>
-        ) : (
-          <p>{t("sme.confirm.settleBody")}</p>
-        )}
+        <h3 id="sme-confirm-title">{confirmTitle}</h3>
+        <p>{confirmBody}</p>
         <div className="btn-row">
           <button
             type="button"
